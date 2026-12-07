@@ -1,4 +1,4 @@
-package com.example.velina
+package com.velinaboutiquesa.app
 
 import io.flutter.embedding.android.FlutterActivity
 

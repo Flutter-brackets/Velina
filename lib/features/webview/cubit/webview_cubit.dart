@@ -24,7 +24,7 @@ class WebViewCubit extends Cubit<WebViewState> {
   void _armColdStartSafetyTimer() {
     _safetyTimer?.cancel();
     _safetyTimer = Timer(const Duration(milliseconds: 4000), () {
-      if (!isClosed)
+      if (!isClosed) {
         emit(
           state.copyWith(
             hasCompletedInitialLoad: true,
@@ -33,6 +33,7 @@ class WebViewCubit extends Cubit<WebViewState> {
             progress: 1.0,
           ),
         );
+      }
     });
   }
 
@@ -40,8 +41,9 @@ class WebViewCubit extends Cubit<WebViewState> {
     emit(state.copyWith(isPageLoading: true, progress: 0.25));
     _safetyTimer?.cancel();
     _safetyTimer = Timer(const Duration(milliseconds: 2500), () {
-      if (!isClosed && state.isPageLoading)
+      if (!isClosed && state.isPageLoading) {
         emit(state.copyWith(isPageLoading: false, progress: 1.0));
+      }
     });
   }
 
@@ -200,8 +202,9 @@ class WebViewCubit extends Cubit<WebViewState> {
         (!state.isCheckout && isArabic != null && isArabic != state.isArabic)
         ? isArabic
         : null;
-    if (newCart != null || newAr != null)
+    if (newCart != null || newAr != null) {
       emit(state.copyWith(cartCount: newCart, isArabic: newAr));
+    }
   }
 
   @override
