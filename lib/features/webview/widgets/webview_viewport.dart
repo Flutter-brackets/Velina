@@ -58,12 +58,19 @@ class WebViewViewport extends StatelessWidget {
                 : null,
           );
         },
-        shouldOverrideUrlLoading: (_, act) async {
+        shouldOverrideUrlLoading: (c, act) async {
           final u = act.request.url;
           if (act.isForMainFrame &&
               u != null &&
               u.host.contains('velinaboutiquesa.com') &&
               u.fragment.isEmpty) {
+            final curUri = await c.getUrl() ?? cubit.lastKnownUri;
+            if (curUri != null &&
+                WebViewCubit.normalizeUrl(curUri) !=
+                    WebViewCubit.normalizeUrl(u)) {
+              final jsY = await VelinaWebViewSettings.readScrollY(c);
+              cubit.saveScrollPosition(curUri, jsY ?? cubit.currentScrollY);
+            }
             cubit.triggerTransitionLoader();
           }
           return UrlHandlerService.handleUrl(act);
@@ -71,14 +78,36 @@ class WebViewViewport extends StatelessWidget {
         onLoadStart: (_, uri) => cubit.onPageStarted(uri),
         onProgressChanged: (c, p) => cubit.onProgressChanged(p),
         onPageCommitVisible: (c, uri) => cubit.onPageCommitVisible(uri),
-        onLoadStop: (c, uri) {
+        onLoadStop: (c, uri) async {
           _inject(c);
           cubit.onPageLoaded(uri);
           VelinaWebViewSettings.syncStoreMeta(c, cubit.updateStoreMeta);
+          await VelinaWebViewSettings.syncCanGoBack(
+            c,
+            cubit.updateCanGoBack,
+            uri: uri,
+          );
+          final savedY = cubit.consumeSavedScrollY(uri);
+          if (savedY != null) {
+            await VelinaWebViewSettings.restoreScrollY(c, savedY);
+            await VelinaWebViewSettings.revealVisibleImages(c);
+          }
         },
-        onUpdateVisitedHistory: (_, u, r) =>
-            (r != true) ? cubit.syncTabWithUrl(u) : null,
-        onScrollChanged: (_, x, y) => cubit.updateScroll(y),
+        onUpdateVisitedHistory: (c, u, r) async {
+          if (r != true) cubit.syncTabWithUrl(u);
+          await VelinaWebViewSettings.syncCanGoBack(
+            c,
+            cubit.updateCanGoBack,
+            uri: u,
+          );
+        },
+        onScrollChanged: (_, x, y) {
+          cubit.updateScroll(y);
+          final dpr = defaultTargetPlatform == TargetPlatform.android
+              ? (View.maybeOf(context)?.devicePixelRatio ?? 1.0)
+              : 1.0;
+          cubit.updateCssScrollY(y / dpr);
+        },
       ),
     );
   }

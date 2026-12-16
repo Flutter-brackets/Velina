@@ -16,7 +16,10 @@ import 'widgets/webview_viewport.dart';
 class MainWebViewScreen extends StatelessWidget {
   const MainWebViewScreen({super.key});
   @override
-  Widget build(BuildContext context) => BlocProvider(create: (_) => WebViewCubit(), child: const _MainWebViewContent());
+  Widget build(BuildContext context) => BlocProvider(
+    create: (_) => WebViewCubit(),
+    child: const _MainWebViewContent(),
+  );
 }
 
 class _MainWebViewContent extends StatefulWidget {
@@ -29,21 +32,57 @@ class _MainWebViewContentState extends State<_MainWebViewContent> {
   InAppWebViewController? _c;
 
   @override
-  void initState() { super.initState(); NotificationService.pendingUrl.addListener(_onPendingUrl); }
+  void initState() {
+    super.initState();
+    NotificationService.pendingUrl.addListener(_onPendingUrl);
+  }
 
   @override
-  void dispose() { NotificationService.pendingUrl.removeListener(_onPendingUrl); super.dispose(); }
+  void dispose() {
+    NotificationService.pendingUrl.removeListener(_onPendingUrl);
+    super.dispose();
+  }
 
   void _onPendingUrl() {
     final u = NotificationService.pendingUrl.value;
     if (u != null && _c != null) {
-      _c?.loadUrl(urlRequest: URLRequest(url: WebUri(u), cachePolicy: URLRequestCachePolicy.USE_PROTOCOL_CACHE_POLICY));
+      _c?.loadUrl(
+        urlRequest: URLRequest(
+          url: WebUri(u),
+          cachePolicy: URLRequestCachePolicy.USE_PROTOCOL_CACHE_POLICY,
+        ),
+      );
       NotificationService.clearPendingUrl();
     }
   }
 
-  Future<void> _handleBack(bool didPop, dynamic _) async =>
-      didPop ? null : ((await _c?.canGoBack() ?? false) ? await _c?.goBack() : await SystemNavigator.pop());
+  Future<void> _refreshCanGoBack() async {
+    if (!mounted) return;
+    await VelinaWebViewSettings.syncCanGoBack(
+      _c,
+      context.read<WebViewCubit>().updateCanGoBack,
+    );
+  }
+
+  Future<void> _goBack() async {
+    if (_c == null) return;
+    if (await _c!.canGoBack()) {
+      if (mounted) context.read<WebViewCubit>().markBackNavigation();
+      await _c!.goBack();
+    }
+    await _refreshCanGoBack();
+  }
+
+  Future<void> _handleBack(bool didPop, dynamic _) async {
+    if (didPop) return;
+    if (await _c?.canGoBack() ?? false) {
+      if (mounted) context.read<WebViewCubit>().markBackNavigation();
+      await _c?.goBack();
+      await _refreshCanGoBack();
+    } else {
+      await SystemNavigator.pop();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -61,37 +100,74 @@ class _MainWebViewContentState extends State<_MainWebViewContent> {
           child: Stack(
             children: [
               RepaintBoundary(
-                child: WebViewViewport(key: const ValueKey('velina_stable_vp'), cubit: cubit, onCreated: (c) { _c = c; _onPendingUrl(); }),
+                child: WebViewViewport(
+                  key: const ValueKey('velina_stable_vp'),
+                  cubit: cubit,
+                  onCreated: (c) {
+                    _c = c;
+                    _onPendingUrl();
+                  },
+                ),
               ),
               const WebviewProgressBar(),
               BlocBuilder<WebViewCubit, WebViewState>(
-                buildWhen: (p, c) => p.showInitialLoader != c.showInitialLoader || p.hasCompletedInitialLoad != c.hasCompletedInitialLoad,
-                builder: (_, s) => LuxuryPageLoader(isLoading: !s.hasCompletedInitialLoad && s.showInitialLoader, progress: s.progress),
+                buildWhen: (p, c) =>
+                    p.showInitialLoader != c.showInitialLoader ||
+                    p.hasCompletedInitialLoad != c.hasCompletedInitialLoad,
+                builder: (_, s) => LuxuryPageLoader(
+                  isLoading: !s.hasCompletedInitialLoad && s.showInitialLoader,
+                  progress: s.progress,
+                ),
               ),
               BlocBuilder<WebViewCubit, WebViewState>(
                 buildWhen: (p, c) => p.isOffline != c.isOffline,
-                builder: (_, s) => s.isOffline ? OfflineScreen(onRetry: () => _c?.reload()) : const SizedBox.shrink(),
+                builder: (_, s) => s.isOffline
+                    ? OfflineScreen(onRetry: () => _c?.reload())
+                    : const SizedBox.shrink(),
               ),
             ],
           ),
         ),
         bottomNavigationBar: BlocBuilder<WebViewCubit, WebViewState>(
-          buildWhen: (p, c) => p.isDrawerOpen != c.isDrawerOpen || p.isNavBarVisible != c.isNavBarVisible || p.currentTab != c.currentTab || p.isModalOpen != c.isModalOpen || p.cartCount != c.cartCount || p.isArabic != c.isArabic,
+          buildWhen: (p, c) =>
+              p.isDrawerOpen != c.isDrawerOpen ||
+              p.isNavBarVisible != c.isNavBarVisible ||
+              p.currentTab != c.currentTab ||
+              p.isModalOpen != c.isModalOpen ||
+              p.cartCount != c.cartCount ||
+              p.isArabic != c.isArabic ||
+              p.canGoBack != c.canGoBack,
           builder: (_, s) {
-            final hide = isKeyboard || s.isModalOpen || s.isDrawerOpen || !s.isNavBarVisible;
+            final hide =
+                isKeyboard ||
+                s.isModalOpen ||
+                s.isDrawerOpen ||
+                !s.isNavBarVisible;
             return RepaintBoundary(
               child: AnimatedSlide(
                 offset: hide ? const Offset(0, 1.5) : Offset.zero,
                 duration: const Duration(milliseconds: 250),
                 curve: Curves.easeInOut,
                 child: AnimatedOpacity(
-                  opacity: hide ? 0.0 : 1.0, duration: const Duration(milliseconds: 200),
+                  opacity: hide ? 0.0 : 1.0,
+                  duration: const Duration(milliseconds: 200),
                   child: IgnorePointer(
                     ignoring: hide,
                     child: CustomBottomNav(
                       selectedIndex: s.currentTab,
-                      onTabSelected: (i) { cubit.selectTab(i); VelinaWebViewSettings.handleTabAction(_c, i, isArabic: s.isArabic); },
-                      isArabic: s.isArabic, cartCount: s.cartCount,
+                      onTabSelected: (i) async {
+                        cubit.selectTab(i);
+                        await VelinaWebViewSettings.handleTabAction(
+                          _c,
+                          i,
+                          isArabic: s.isArabic,
+                        );
+                        await _refreshCanGoBack();
+                      },
+                      isArabic: s.isArabic,
+                      cartCount: s.cartCount,
+                      showBack: s.canGoBack,
+                      onBack: _goBack,
                     ),
                   ),
                 ),

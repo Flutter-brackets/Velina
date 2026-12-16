@@ -5,6 +5,7 @@ class DomCleanerCss {
   static const String css = '''
     :root { --velina-cart-footer-h: 165px; }
     html, body, main, #app, .app-inner { padding-top: 0 !important; margin-top: 0 !important; }
+    html, body { overflow-x: hidden !important; }
     body, footer { padding-bottom: 92px !important; }
     #mobile-nav, .mobile-nav-inner, .mobile-nav-outer, .s-bottom-nav, salla-bottom-nav {
       display: none !important; height: 0 !important; visibility: hidden !important; opacity: 0 !important; pointer-events: none !important;
@@ -55,5 +56,44 @@ class DomCleanerCss {
     form[action*="cart"], .cart-page, body[class*="cart"] { padding-bottom: 140px !important; }
     salla-login-modal, salla-modal, .s-login-modal, .s-modal, .s-modal-body, [role="dialog"] { z-index: 999999 !important; }
     salla-login-modal iframe { min-height: 480px !important; width: 100% !important; }
+    .s-product-card-image img, .s-product-card-image img.lazy,
+    img.lazy, img.my-lazy, img.lazy-img, img[data-src] {
+      opacity: 1 !important;
+      transition: opacity 0.12s ease-out !important;
+    }
+    img.my-lazy { transform: none !important; }
+    @media (max-width: 768px) {
+      section h1, section h2,
+      [class*="slider"] h1, [class*="slider"] h2,
+      [class*="banner"] h1, [class*="banner"] h2,
+      .s-slider-block__title, .s-block--hero-slider h1, .s-block--hero-slider h2,
+      .s-block-fullscreen-banners h1, .s-block-fullscreen-banners h2,
+      .floating_text h1, .floating_text h2 {
+        font-size: clamp(1.15rem, 5.2vw, 1.55rem) !important;
+        line-height: 1.35 !important;
+        max-width: 92vw !important;
+        width: auto !important;
+        margin-inline: auto !important;
+        padding-inline: 12px !important;
+        white-space: normal !important;
+        overflow-wrap: break-word !important;
+        box-sizing: border-box !important;
+      }
+      [class*="slider"] p, [class*="banner"] p,
+      .s-block--hero-slider p, .s-block-fullscreen-banners p, .floating_text p {
+        font-size: clamp(0.85rem, 3.6vw, 1rem) !important;
+        line-height: 1.45 !important;
+        max-width: 92vw !important;
+        margin-inline: auto !important;
+        padding-inline: 12px !important;
+        white-space: normal !important;
+        overflow-wrap: break-word !important;
+        box-sizing: border-box !important;
+      }
+      .floating-wrapper, .floating_text {
+        max-width: 100% !important;
+        box-sizing: border-box !important;
+      }
+    }
   ''';
 }

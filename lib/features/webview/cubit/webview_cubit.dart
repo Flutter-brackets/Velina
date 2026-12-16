@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import '../services/webview_settings.dart';
 import 'webview_state.dart';
 
 /// Cubit managing state, navigation, modal sync, and auto-hide for Velina WebView.
@@ -10,6 +11,9 @@ class WebViewCubit extends Cubit<WebViewState> {
   Timer? _safetyTimer;
   WebUri? _lastKnownUri;
   int _lastScrollY = 0;
+  double _currentScrollY = 0.0;
+  bool _pendingBackRestore = false;
+  final List<({String url, double scrollY})> _scrollHistory = [];
 
   WebViewCubit() : super(const WebViewState()) {
     _connSub = Connectivity().onConnectivityChanged.listen((res) {
@@ -20,6 +24,57 @@ class WebViewCubit extends Cubit<WebViewState> {
   }
 
   WebUri? get lastKnownUri => _lastKnownUri;
+  double get currentScrollY => _currentScrollY;
+
+  static String? normalizeUrl(WebUri? uri) {
+    if (uri == null) return null;
+    final host = uri.host.toLowerCase();
+    if (host.isEmpty) return null;
+    final scheme = uri.scheme.isEmpty ? 'https' : uri.scheme.toLowerCase();
+    final path = uri.path.toLowerCase().replaceAll(RegExp(r'/+$'), '');
+    final query = uri.query.isNotEmpty ? '?${uri.query}' : '';
+    return '$scheme://$host$path$query';
+  }
+
+  void updateCssScrollY(double y) => _currentScrollY = y > 0 ? y : 0.0;
+
+  void saveScrollPosition(WebUri? uri, double scrollY) {
+    final key = normalizeUrl(uri);
+    if (key == null) return;
+    final clamped = scrollY > 0 ? scrollY : 0.0;
+    if (_scrollHistory.isNotEmpty && _scrollHistory.last.url == key) {
+      _scrollHistory[_scrollHistory.length - 1] = (url: key, scrollY: clamped);
+      return;
+    }
+    _scrollHistory.add((url: key, scrollY: clamped));
+    if (_scrollHistory.length > 30) _scrollHistory.removeAt(0);
+  }
+
+  bool hasSavedScrollFor(WebUri? uri) {
+    final key = normalizeUrl(uri);
+    if (key == null) return false;
+    return _scrollHistory.any((entry) => entry.url == key);
+  }
+
+  void markBackNavigation() => _pendingBackRestore = true;
+
+  double? consumeSavedScrollY(WebUri? uri) {
+    final key = normalizeUrl(uri);
+    if (key == null || _scrollHistory.isEmpty) {
+      _pendingBackRestore = false;
+      return null;
+    }
+    for (int i = _scrollHistory.length - 1; i >= 0; i--) {
+      if (_scrollHistory[i].url == key) {
+        final y = _scrollHistory[i].scrollY;
+        _scrollHistory.removeRange(i, _scrollHistory.length);
+        _pendingBackRestore = false;
+        return y > 0 ? y : null;
+      }
+    }
+    _pendingBackRestore = false;
+    return null;
+  }
 
   void _armColdStartSafetyTimer() {
     _safetyTimer?.cancel();
@@ -72,6 +127,8 @@ class WebViewCubit extends Cubit<WebViewState> {
       }
     }
 
+    final isMainTab = uri != null && VelinaWebViewSettings.isMainTabUrl(uri);
+
     emit(
       state.copyWith(
         isPageLoading: loading,
@@ -81,6 +138,7 @@ class WebViewCubit extends Cubit<WebViewState> {
         currentTab: path.contains('/cart') ? 1 : 0,
         isCheckout: isCheckout,
         isArabic: nextIsArabic,
+        canGoBack: isMainTab ? false : state.canGoBack,
       ),
     );
   }
@@ -95,6 +153,16 @@ class WebViewCubit extends Cubit<WebViewState> {
       : null;
   void updateCartCount(int count) =>
       count != state.cartCount ? emit(state.copyWith(cartCount: count)) : null;
+
+  void updateCanGoBack(bool value, {WebUri? uri}) {
+    final targetUri = uri ?? _lastKnownUri;
+    final allowed =
+        value &&
+        (targetUri == null || !VelinaWebViewSettings.isMainTabUrl(targetUri));
+    if (!isClosed && allowed != state.canGoBack) {
+      emit(state.copyWith(canGoBack: allowed));
+    }
+  }
 
   void setModalOpen(bool open) {
     int tab = state.currentTab;
@@ -118,6 +186,16 @@ class WebViewCubit extends Cubit<WebViewState> {
   }
 
   void onPageStarted(WebUri? uri) {
+    if (!_pendingBackRestore &&
+        _lastKnownUri != null &&
+        normalizeUrl(_lastKnownUri) != normalizeUrl(uri) &&
+        !hasSavedScrollFor(uri)) {
+      final prevKey = normalizeUrl(_lastKnownUri);
+      if (prevKey != null &&
+          (_scrollHistory.isEmpty || _scrollHistory.last.url != prevKey)) {
+        saveScrollPosition(_lastKnownUri, _currentScrollY);
+      }
+    }
     if (!state.hasCompletedInitialLoad) _armColdStartSafetyTimer();
     _syncNavigation(uri, loading: true);
   }
@@ -162,8 +240,10 @@ class WebViewCubit extends Cubit<WebViewState> {
 
   void selectTab(int index) {
     if (index == 0 || index == 1) {
+      _pendingBackRestore = false;
+      if (index == 0) _scrollHistory.clear();
       triggerTransitionLoader();
-      emit(state.copyWith(currentTab: index));
+      emit(state.copyWith(currentTab: index, canGoBack: false));
     } else if (index == 2 || index == 3) {
       emit(state.copyWith(currentTab: index, isModalOpen: true));
     }

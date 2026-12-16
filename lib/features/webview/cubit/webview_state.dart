@@ -14,6 +14,7 @@ class WebViewState extends Equatable {
   final bool isNavBarVisible;
   final bool hasCompletedInitialLoad;
   final bool showInitialLoader;
+  final bool canGoBack;
 
   const WebViewState({
     this.currentTab = 0,
@@ -29,6 +30,7 @@ class WebViewState extends Equatable {
     this.isNavBarVisible = true,
     this.hasCompletedInitialLoad = false,
     this.showInitialLoader = true,
+    this.canGoBack = false,
   });
 
   WebViewState copyWith({
@@ -45,6 +47,7 @@ class WebViewState extends Equatable {
     bool? isNavBarVisible,
     bool? hasCompletedInitialLoad,
     bool? showInitialLoader,
+    bool? canGoBack,
   }) {
     return WebViewState(
       currentTab: currentTab ?? this.currentTab,
@@ -60,6 +63,7 @@ class WebViewState extends Equatable {
       isNavBarVisible: isNavBarVisible ?? this.isNavBarVisible,
       hasCompletedInitialLoad: hasCompletedInitialLoad ?? this.hasCompletedInitialLoad,
       showInitialLoader: showInitialLoader ?? this.showInitialLoader,
+      canGoBack: canGoBack ?? this.canGoBack,
     );
   }
 
@@ -78,5 +82,6 @@ class WebViewState extends Equatable {
     isNavBarVisible,
     hasCompletedInitialLoad,
     showInitialLoader,
+    canGoBack,
   ];
 }

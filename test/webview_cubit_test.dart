@@ -18,6 +18,7 @@ void main() {
       expect(state.isArabic, true);
       expect(state.isModalOpen, false);
       expect(state.isCheckout, false);
+      expect(state.canGoBack, false);
     });
 
     test('copyWith works correctly', () {
@@ -32,6 +33,7 @@ void main() {
         isArabic: false,
         isModalOpen: true,
         isCheckout: true,
+        canGoBack: true,
       );
       expect(updated.currentTab, 2);
       expect(updated.cartCount, 5);
@@ -42,6 +44,7 @@ void main() {
       expect(updated.isArabic, false);
       expect(updated.isModalOpen, true);
       expect(updated.isCheckout, true);
+      expect(updated.canGoBack, true);
     });
   });
 
@@ -56,13 +59,13 @@ void main() {
       cubit.close();
     });
 
-    test('triggerTransitionLoader sets isPageLoading to true and progress to 0.2', () {
+    test('triggerTransitionLoader sets isPageLoading to true and progress to 0.25', () {
       cubit.onProgressChanged(85);
       expect(cubit.state.isPageLoading, false);
 
       cubit.triggerTransitionLoader();
       expect(cubit.state.isPageLoading, true);
-      expect(cubit.state.progress, 0.2);
+      expect(cubit.state.progress, 0.25);
     });
 
     test('onPageStarted detects language and syncs tab', () {
@@ -122,7 +125,7 @@ void main() {
       cubit.selectTab(1);
       expect(cubit.state.currentTab, 1);
       expect(cubit.state.isPageLoading, true);
-      expect(cubit.state.progress, 0.2);
+      expect(cubit.state.progress, 0.25);
     });
 
     test('updateScroll updates showScrollToTop when y > 350', () {
@@ -140,6 +143,65 @@ void main() {
       cubit.updateStoreMeta(cartCount: 3, isArabic: false);
       expect(cubit.state.cartCount, 3);
       expect(cubit.state.isArabic, false);
+    });
+
+    test('updateCanGoBack toggles canGoBack state and hides on 4 main tabs', () {
+      expect(cubit.state.canGoBack, false);
+      cubit.updateCanGoBack(true);
+      expect(cubit.state.canGoBack, true);
+
+      // Sub-page allows canGoBack = true
+      final productUri = WebUri('https://velinaboutiquesa.com/ar/bags/p123');
+      cubit.onPageLoaded(productUri);
+      cubit.updateCanGoBack(true, uri: productUri);
+      expect(cubit.state.canGoBack, true);
+
+      // All 4 main root tabs force canGoBack = false
+      for (final url in [
+        'https://velinaboutiquesa.com/ar',
+        'https://velinaboutiquesa.com/en/',
+        'https://velinaboutiquesa.com/ar/cart',
+        'https://velinaboutiquesa.com/en/cart',
+        'https://velinaboutiquesa.com/ar/login',
+        'https://velinaboutiquesa.com/ar/customer/profile',
+        'https://velinaboutiquesa.com/ar/search?q=bag',
+      ]) {
+        cubit.onPageLoaded(productUri);
+        cubit.updateCanGoBack(true, uri: productUri);
+        expect(cubit.state.canGoBack, true);
+
+        final tabUri = WebUri(url);
+        cubit.onPageLoaded(tabUri);
+        expect(cubit.state.canGoBack, false, reason: 'Failed for $url');
+        cubit.updateCanGoBack(true, uri: tabUri);
+        expect(cubit.state.canGoBack, false, reason: 'Failed override for $url');
+      }
+    });
+
+    test('scroll history saves and restores scrollY across nested back navigation', () {
+      final home = WebUri('https://velinaboutiquesa.com/ar/');
+      final category = WebUri('https://velinaboutiquesa.com/ar/bags');
+      final product = WebUri('https://velinaboutiquesa.com/ar/bags/p99');
+
+      cubit.saveScrollPosition(home, 1450.0);
+      cubit.saveScrollPosition(category, 620.0);
+
+      // Unrelated forward navigation does not consume history
+      expect(cubit.consumeSavedScrollY(product), isNull);
+
+      // Stepping back to category restores 620.0
+      cubit.markBackNavigation();
+      expect(cubit.consumeSavedScrollY(category), 620.0);
+
+      // Stepping back to home (normalized without trailing slash) restores 1450.0
+      cubit.markBackNavigation();
+      expect(
+        cubit.consumeSavedScrollY(WebUri('https://velinaboutiquesa.com/ar')),
+        1450.0,
+      );
+
+      // Stack is now empty
+      expect(cubit.consumeSavedScrollY(home), isNull);
     });
   });
 }
