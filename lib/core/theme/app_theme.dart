@@ -1,9 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../constants/app_colors.dart';
 
-/// Luxury dark theme configuration for VELINA.
+/// Luxury theme and system UI configuration for VELINA.
 class AppTheme {
   const AppTheme._();
+
+  /// Dark status & navigation bar icons over Velina's light cream/white theme.
+  static const SystemUiOverlayStyle systemUiOverlayStyle = SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: Brightness.dark,
+    statusBarBrightness: Brightness.light,
+    systemNavigationBarColor: AppColors.creamBackground,
+    systemNavigationBarIconBrightness: Brightness.dark,
+  );
 
   static ThemeData get darkTheme {
     return ThemeData(
@@ -23,6 +33,7 @@ class AppTheme {
         elevation: 0,
         centerTitle: true,
         iconTheme: IconThemeData(color: AppColors.luxuryGold),
+        systemOverlayStyle: systemUiOverlayStyle,
       ),
     );
   }

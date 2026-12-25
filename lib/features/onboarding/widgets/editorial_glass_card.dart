@@ -1,12 +1,23 @@
 import 'dart:ui';
+
 import 'package:flutter/material.dart';
+
 import '../models/onboarding_item.dart';
 import 'fashion_vector_artwork.dart';
 
 class EditorialGlassCard extends StatefulWidget {
   final FashionArtworkType artworkType;
+  final double width;
+  final double height;
+  final double? artworkSize;
 
-  const EditorialGlassCard({super.key, required this.artworkType});
+  const EditorialGlassCard({
+    super.key,
+    required this.artworkType,
+    this.width = 200.0,
+    this.height = 220.0,
+    this.artworkSize,
+  });
 
   @override
   State<EditorialGlassCard> createState() => _EditorialGlassCardState();
@@ -46,6 +57,10 @@ class _EditorialGlassCardState extends State<EditorialGlassCard>
 
   @override
   Widget build(BuildContext context) {
+    final radius = (widget.width * 0.16).clamp(20.0, 36.0);
+    final artSize =
+        widget.artworkSize ?? (widget.width * 0.70).clamp(72.0, 180.0);
+
     return AnimatedBuilder(
       animation: _floatAnim,
       builder: (context, child) => Transform.translate(
@@ -53,10 +68,10 @@ class _EditorialGlassCardState extends State<EditorialGlassCard>
         child: child,
       ),
       child: Container(
-        width: 200.0,
-        height: 220.0,
+        width: widget.width,
+        height: widget.height,
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(32.0),
+          borderRadius: BorderRadius.circular(radius),
           border: Border.all(color: const Color(0xFFE6DACB), width: 1.2),
           boxShadow: [
             BoxShadow(
@@ -67,7 +82,7 @@ class _EditorialGlassCardState extends State<EditorialGlassCard>
           ],
         ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(30.8),
+          borderRadius: BorderRadius.circular((radius - 1.2).clamp(18.0, 35.0)),
           child: BackdropFilter(
             filter: ImageFilter.blur(sigmaX: 16.0, sigmaY: 16.0),
             child: Container(
@@ -75,7 +90,7 @@ class _EditorialGlassCardState extends State<EditorialGlassCard>
               alignment: Alignment.center,
               child: FashionVectorArtwork(
                 type: widget.artworkType,
-                size: 140.0,
+                size: artSize,
               ),
             ),
           ),

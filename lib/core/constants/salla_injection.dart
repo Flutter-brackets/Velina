@@ -5,7 +5,7 @@ class SallaInjection {
   const SallaInjection._();
 
   /// 100% safe DOM cleaner and overlay watcher script.
-  static String get injectSallaFixes => DomCleanerScript.script;
+  static String get injectSallaFixes => DomCleanerScript.endScript;
 
   /// Triggers Salla's mobile drawer menu.
   static const String openDrawerJs =

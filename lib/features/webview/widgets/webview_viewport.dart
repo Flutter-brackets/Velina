@@ -1,48 +1,236 @@
-import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import '../../../core/constants/app_urls.dart';
-import '../../../core/constants/salla_injection.dart';
 import '../cubit/webview_cubit.dart';
 import '../services/url_handler_service.dart';
+import '../services/webview_offline_delegate.dart';
+import '../services/webview_prewarmer.dart';
 import '../services/webview_scripts.dart';
 import '../services/webview_settings.dart';
+import 'webview_popup_dialog.dart';
 
-/// Pre-configured InAppWebView viewport for Velina luxury boutique.
-class WebViewViewport extends StatelessWidget {
+/// Pre-configured high-performance [InAppWebView] viewport for Velina Boutique.
+class WebViewViewport extends StatefulWidget {
   final WebViewCubit cubit;
+  final WebviewOfflineDelegate offlineDelegate;
   final ValueChanged<InAppWebViewController> onCreated;
-
-  static final Set<Factory<OneSequenceGestureRecognizer>> _gestureRecognizers =
-      <Factory<OneSequenceGestureRecognizer>>{
-        Factory<HorizontalDragGestureRecognizer>(
-          () => HorizontalDragGestureRecognizer(),
-        ),
-      };
+  final bool? isTablet;
 
   const WebViewViewport({
     super.key,
     required this.cubit,
+    required this.offlineDelegate,
     required this.onCreated,
+    this.isTablet,
   });
 
-  void _inject(InAppWebViewController c) =>
-      c.evaluateJavascript(source: SallaInjection.injectSallaFixes);
+  @override
+  State<WebViewViewport> createState() => _WebViewViewportState();
+}
+
+class _WebViewViewportState extends State<WebViewViewport> {
+  static const int _maxRecoveryAttempts = 3;
+  static const Duration _recoveryCooldown = Duration(seconds: 3);
+
+  PrewarmedWebView? _prewarmed;
+  late final bool _isTablet;
+  int _viewportGeneration = 0;
+  int _recoveryAttempts = 0;
+  DateTime? _lastRecoveryAt;
+  WebUri _initialUri = WebUri(AppUrls.baseUrl);
+
+  @override
+  void initState() {
+    super.initState();
+    _isTablet = widget.isTablet ?? widget.cubit.isTablet;
+    _prewarmed = WebviewPrewarmer.instance.take();
+  }
+
+  bool _canAttemptRecovery() {
+    final now = DateTime.now();
+    if (_lastRecoveryAt != null &&
+        now.difference(_lastRecoveryAt!) < _recoveryCooldown) {
+      return false;
+    }
+    if (_recoveryAttempts >= _maxRecoveryAttempts) return false;
+    _lastRecoveryAt = now;
+    _recoveryAttempts++;
+    return true;
+  }
+
+  void _recreateWebView() {
+    if (!mounted) return;
+    final target = widget.cubit.lastKnownUri ?? WebUri(AppUrls.baseUrl);
+    widget.offlineDelegate.detachController();
+    setState(() {
+      _prewarmed = null;
+      _initialUri = target;
+      _viewportGeneration++;
+    });
+  }
+
+  Future<void> _syncPrewarmedState(
+    InAppWebViewController c,
+    PrewarmedWebView prewarmed,
+  ) async {
+    final fallbackUri = prewarmed.lastUri ?? WebUri(AppUrls.baseUrl);
+    if (prewarmed.hasFinishedLoad) {
+      widget.cubit.onPageLoaded(fallbackUri);
+      unawaited(
+        WebviewSettings.syncStoreMeta(c, widget.cubit.syncConfirmedStoreMeta),
+      );
+      await WebviewSettings.syncCanGoBack(
+        c,
+        widget.cubit.updateCanGoBack,
+        uri: fallbackUri,
+      );
+      return;
+    }
+
+    if (prewarmed.hasCommittedVisible || prewarmed.progress >= 60) {
+      widget.cubit.onPageCommitVisible(prewarmed.lastUri);
+    }
+
+    // Handle the brief race where the headless load finished during attachment.
+    try {
+      final liveProgress = await c.getProgress();
+      if (!mounted || liveProgress == null) return;
+      if (liveProgress >= 100) {
+        final liveUri = await c.getUrl() ?? fallbackUri;
+        if (!mounted) return;
+        widget.cubit.onPageLoaded(liveUri);
+        unawaited(
+          WebviewSettings.syncStoreMeta(c, widget.cubit.syncConfirmedStoreMeta),
+        );
+        await WebviewSettings.syncCanGoBack(
+          c,
+          widget.cubit.updateCanGoBack,
+          uri: liveUri,
+        );
+      } else if (liveProgress >= 60) {
+        widget.cubit.onPageCommitVisible(prewarmed.lastUri);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _handlePopupClosed(
+    InAppWebViewController parentController,
+    PopupCloseResult? result,
+  ) async {
+    if (!mounted) return;
+    await WebviewSettings.flushCookies();
+    if (!mounted || result == null) return;
+
+    // Safety net: popup redirected itself directly to a completed storefront
+    // destination (without postMessage + window.close). Load it in the parent
+    // WebView so the authenticated session appears immediately.
+    if (result.completedStoreUrl != null) {
+      try {
+        await parentController.loadUrl(
+          urlRequest: URLRequest(
+            url: result.completedStoreUrl!,
+            cachePolicy: URLRequestCachePolicy.USE_PROTOCOL_CACHE_POLICY,
+          ),
+        );
+      } catch (_) {}
+      return;
+    }
+
+    // Normal OAuth completion via window.opener.postMessage + window.close():
+    // Do NOT prematurely reload or abort the parent's postMessage listener.
+    // Wait briefly so Salla's parent modal finishes handling postMessage, then
+    // refresh store metadata gently.
+    if (result.closedByScript && result.visitedAuthFlow) {
+      await Future<void>.delayed(const Duration(milliseconds: 900));
+      if (!mounted) return;
+      await WebviewSettings.syncStoreMeta(
+        parentController,
+        widget.cubit.syncConfirmedStoreMeta,
+      );
+    }
+  }
+
+  Future<bool?> _handleCreateWindow(
+    InAppWebViewController controller,
+    CreateWindowAction createWindowAction,
+  ) async {
+    final uri = createWindowAction.request.url;
+
+    // 1. External schemes & WhatsApp links open natively via url_launcher.
+    if (uri != null && AppUrls.isExternalSchemeOrWhatsApp(uri)) {
+      await UrlHandlerService.launchExternalUri(uri);
+      return false;
+    }
+
+    // 2. Same-host non-dialog _blank storefront links load in the main WebView.
+    //    Never hijack auth/callback popups or explicit JS window.open dialogs.
+    if (uri != null &&
+        createWindowAction.isDialog != true &&
+        AppUrls.isStoreHost(uri.host) &&
+        !WebviewPopupDialog.isAuthOrCallbackUri(uri)) {
+      await controller.loadUrl(
+        urlRequest: URLRequest(
+          url: uri,
+          cachePolicy: URLRequestCachePolicy.USE_PROTOCOL_CACHE_POLICY,
+        ),
+      );
+      return false;
+    }
+
+    // 3. OAuth / Salla Accounts / 3DS popups (or blank window.open before JS
+    //    sets popup.location) host a child WebView bound strictly to windowId.
+    //    NEVER await showDialog before returning true so Android/iOS binds
+    //    WebViewTransport immediately while preserving window.opener.
+    final isBlankPopup =
+        uri == null ||
+        uri.toString().isEmpty ||
+        uri.scheme.toLowerCase() == 'about';
+    final shouldOpenPopup =
+        isBlankPopup ||
+        createWindowAction.isDialog == true ||
+        WebviewPopupDialog.isAuthOrCallbackUri(uri) ||
+        AppUrls.isAllowedInAppHost(uri.host);
+
+    if (shouldOpenPopup && mounted) {
+      final dialogFuture = showDialog<PopupCloseResult>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => WebviewPopupDialog(
+          windowId: createWindowAction.windowId,
+          isTablet: _isTablet,
+        ),
+      );
+      unawaited(
+        dialogFuture.then((result) => _handlePopupClosed(controller, result)),
+      );
+      return true;
+    }
+
+    // 4. Unrelated external third-party links open in the system browser.
+    if (uri != null) {
+      await UrlHandlerService.launchExternalUri(uri);
+    }
+    return false;
+  }
 
   @override
   Widget build(BuildContext context) {
+    final cubit = widget.cubit;
+    final prewarmed = _prewarmed;
+
     return RepaintBoundary(
       child: InAppWebView(
+        key: ValueKey<String>('velina_wv_$_viewportGeneration'),
+        headlessWebView: prewarmed?.headlessWebView,
         initialUrlRequest: URLRequest(
-          url: WebUri(AppUrls.baseUrl),
+          url: _initialUri,
           cachePolicy: URLRequestCachePolicy.USE_PROTOCOL_CACHE_POLICY,
         ),
-        initialSettings: VelinaWebViewSettings.settings,
+        initialSettings: WebviewSettings.build(isTablet: _isTablet),
         initialUserScripts: WebviewScripts.initialUserScripts,
-        gestureRecognizers: _gestureRecognizers,
         onWebViewCreated: (c) {
-          onCreated(c);
+          widget.onCreated(c);
           c.addJavaScriptHandler(
             handlerName: 'onModalState',
             callback: (a) => cubit.setModalOpen(a.isNotEmpty && a[0] == true),
@@ -52,61 +240,96 @@ class WebViewViewport extends StatelessWidget {
             callback: (a) => cubit.setDrawerOpen(a.isNotEmpty && a[0] == true),
           );
           c.addJavaScriptHandler(
+            handlerName: 'stickyBottomBar',
+            callback: (a) =>
+                cubit.setStickyBottomActionBar(a.isNotEmpty && a[0] == true),
+          );
+          c.addJavaScriptHandler(
             handlerName: 'onCartCount',
             callback: (a) => a.isNotEmpty && a[0] is num
                 ? cubit.updateCartCount((a[0] as num).toInt())
                 : null,
           );
-        },
-        shouldOverrideUrlLoading: (c, act) async {
-          final u = act.request.url;
-          if (act.isForMainFrame &&
-              u != null &&
-              u.host.contains('velinaboutiquesa.com') &&
-              u.fragment.isEmpty) {
-            final curUri = await c.getUrl() ?? cubit.lastKnownUri;
-            if (curUri != null &&
-                WebViewCubit.normalizeUrl(curUri) !=
-                    WebViewCubit.normalizeUrl(u)) {
-              final jsY = await VelinaWebViewSettings.readScrollY(c);
-              cubit.saveScrollPosition(curUri, jsY ?? cubit.currentScrollY);
-            }
-            cubit.triggerTransitionLoader();
+          c.addJavaScriptHandler(
+            handlerName: 'onLanguageConfirmed',
+            callback: (a) {
+              if (a.isNotEmpty && a[0] is Map) {
+                final map = a[0] as Map;
+                final rawUrl = map['url']?.toString();
+                unawaited(
+                  cubit.confirmStoreLanguage(
+                    htmlLang: map['lang']?.toString(),
+                    htmlDir: map['dir']?.toString(),
+                    uri: rawUrl != null && rawUrl.isNotEmpty
+                        ? WebUri(rawUrl)
+                        : null,
+                  ),
+                );
+              }
+            },
+          );
+          if (prewarmed != null) {
+            _syncPrewarmedState(c, prewarmed);
           }
-          return UrlHandlerService.handleUrl(act);
         },
+        shouldOverrideUrlLoading: (_, act) => UrlHandlerService.handleUrl(act),
+        onCreateWindow: _handleCreateWindow,
         onLoadStart: (_, uri) => cubit.onPageStarted(uri),
-        onProgressChanged: (c, p) => cubit.onProgressChanged(p),
-        onPageCommitVisible: (c, uri) => cubit.onPageCommitVisible(uri),
+        onPageCommitVisible: (_, uri) => cubit.onPageCommitVisible(uri),
+        onReceivedError: (_, request, error) {
+          unawaited(
+            widget.offlineDelegate.handleReceivedError(
+              request: request,
+              error: error,
+            ),
+          );
+        },
         onLoadStop: (c, uri) async {
-          _inject(c);
+          _recoveryAttempts = 0;
           cubit.onPageLoaded(uri);
-          VelinaWebViewSettings.syncStoreMeta(c, cubit.updateStoreMeta);
-          await VelinaWebViewSettings.syncCanGoBack(
+          unawaited(
+            WebviewSettings.syncStoreMeta(c, cubit.syncConfirmedStoreMeta),
+          );
+          await WebviewSettings.syncCanGoBack(
             c,
             cubit.updateCanGoBack,
             uri: uri,
           );
-          final savedY = cubit.consumeSavedScrollY(uri);
-          if (savedY != null) {
-            await VelinaWebViewSettings.restoreScrollY(c, savedY);
-            await VelinaWebViewSettings.revealVisibleImages(c);
-          }
         },
         onUpdateVisitedHistory: (c, u, r) async {
           if (r != true) cubit.syncTabWithUrl(u);
-          await VelinaWebViewSettings.syncCanGoBack(
+          await WebviewSettings.syncCanGoBack(
             c,
             cubit.updateCanGoBack,
             uri: u,
           );
         },
-        onScrollChanged: (_, x, y) {
-          cubit.updateScroll(y);
-          final dpr = defaultTargetPlatform == TargetPlatform.android
-              ? (View.maybeOf(context)?.devicePixelRatio ?? 1.0)
-              : 1.0;
-          cubit.updateCssScrollY(y / dpr);
+        onScrollChanged: (_, _, y) => cubit.updateScroll(y),
+        onRenderProcessGone: (_, _) {
+          // Android WebView instances become unusable once the renderer exits;
+          // recreate the platform view cleanly instead of staying blank/crashing.
+          if (_canAttemptRecovery()) {
+            _recreateWebView();
+          }
+        },
+        onWebContentProcessDidTerminate: (controller) async {
+          // iOS WKWebView stays alive when WebContent terminates; reload safely.
+          if (!_canAttemptRecovery()) return;
+          try {
+            final current = await controller.getUrl();
+            if (current != null && current.toString().isNotEmpty) {
+              await controller.reload();
+            } else {
+              await controller.loadUrl(
+                urlRequest: URLRequest(
+                  url: cubit.lastKnownUri ?? WebUri(AppUrls.baseUrl),
+                  cachePolicy: URLRequestCachePolicy.USE_PROTOCOL_CACHE_POLICY,
+                ),
+              );
+            }
+          } catch (_) {
+            _recreateWebView();
+          }
         },
       ),
     );

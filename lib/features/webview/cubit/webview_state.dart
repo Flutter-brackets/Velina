@@ -4,65 +4,75 @@ class WebViewState extends Equatable {
   final int currentTab;
   final int cartCount;
   final bool isPageLoading;
-  final double progress;
   final bool isOffline;
-  final bool showScrollToTop;
-  final bool isArabic;
+  final String? failedUrl;
+  final String barLanguage;
   final bool isModalOpen;
   final bool isDrawerOpen;
   final bool isCheckout;
+  final bool isProductPage;
+  final bool hasStickyBottomActionBar;
   final bool isNavBarVisible;
-  final bool hasCompletedInitialLoad;
-  final bool showInitialLoader;
+  final bool hasLoadedOnce;
   final bool canGoBack;
 
   const WebViewState({
     this.currentTab = 0,
     this.cartCount = 0,
     this.isPageLoading = true,
-    this.progress = 0.15,
     this.isOffline = false,
-    this.showScrollToTop = false,
-    this.isArabic = true,
+    this.failedUrl,
+    this.barLanguage = 'ar',
     this.isModalOpen = false,
     this.isDrawerOpen = false,
     this.isCheckout = false,
+    this.isProductPage = false,
+    this.hasStickyBottomActionBar = false,
     this.isNavBarVisible = true,
-    this.hasCompletedInitialLoad = false,
-    this.showInitialLoader = true,
+    this.hasLoadedOnce = false,
     this.canGoBack = false,
   });
+
+  bool get isArabic => barLanguage == 'ar';
+
+  /// True on Checkout/Payment pages, Product pages, and active Cart pages
+  /// with a visible sticky checkout bar so [CustomBottomNav] stays out of the
+  /// way of Salla's purchase & checkout CTAs.
+  bool get hideBottomNavForPage =>
+      isCheckout || isProductPage || hasStickyBottomActionBar;
 
   WebViewState copyWith({
     int? currentTab,
     int? cartCount,
     bool? isPageLoading,
-    double? progress,
     bool? isOffline,
-    bool? showScrollToTop,
-    bool? isArabic,
+    String? failedUrl,
+    bool clearFailedUrl = false,
+    String? barLanguage,
     bool? isModalOpen,
     bool? isDrawerOpen,
     bool? isCheckout,
+    bool? isProductPage,
+    bool? hasStickyBottomActionBar,
     bool? isNavBarVisible,
-    bool? hasCompletedInitialLoad,
-    bool? showInitialLoader,
+    bool? hasLoadedOnce,
     bool? canGoBack,
   }) {
     return WebViewState(
       currentTab: currentTab ?? this.currentTab,
       cartCount: cartCount ?? this.cartCount,
       isPageLoading: isPageLoading ?? this.isPageLoading,
-      progress: progress ?? this.progress,
       isOffline: isOffline ?? this.isOffline,
-      showScrollToTop: showScrollToTop ?? this.showScrollToTop,
-      isArabic: isArabic ?? this.isArabic,
+      failedUrl: clearFailedUrl ? null : (failedUrl ?? this.failedUrl),
+      barLanguage: barLanguage ?? this.barLanguage,
       isModalOpen: isModalOpen ?? this.isModalOpen,
       isDrawerOpen: isDrawerOpen ?? this.isDrawerOpen,
       isCheckout: isCheckout ?? this.isCheckout,
+      isProductPage: isProductPage ?? this.isProductPage,
+      hasStickyBottomActionBar:
+          hasStickyBottomActionBar ?? this.hasStickyBottomActionBar,
       isNavBarVisible: isNavBarVisible ?? this.isNavBarVisible,
-      hasCompletedInitialLoad: hasCompletedInitialLoad ?? this.hasCompletedInitialLoad,
-      showInitialLoader: showInitialLoader ?? this.showInitialLoader,
+      hasLoadedOnce: hasLoadedOnce ?? this.hasLoadedOnce,
       canGoBack: canGoBack ?? this.canGoBack,
     );
   }
@@ -72,16 +82,16 @@ class WebViewState extends Equatable {
     currentTab,
     cartCount,
     isPageLoading,
-    progress,
     isOffline,
-    showScrollToTop,
-    isArabic,
+    failedUrl,
+    barLanguage,
     isModalOpen,
     isDrawerOpen,
     isCheckout,
+    isProductPage,
+    hasStickyBottomActionBar,
     isNavBarVisible,
-    hasCompletedInitialLoad,
-    showInitialLoader,
+    hasLoadedOnce,
     canGoBack,
   ];
 }

@@ -1,13 +1,23 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+
+import '../../../core/responsive/responsive.dart';
 import 'glass_navbar_decoration.dart';
 import 'liquid_glass_pill.dart';
 import 'nav_cart_icon.dart';
 
-/// iOS 26 Liquid Glass Bottom Navigation Bar with Tap + Horizontal Drag physics.
+/// Floating Liquid Glass Bottom Navigation Bar with Tap + Horizontal Drag physics.
+///
+/// Tabs: `0` Home, `1` Categories, `2` Cart (with badge), `3` Account.
+///
+/// Reads responsive layout metrics (`MediaQuery.sizeOf`, `MediaQuery.paddingOf`,
+/// `MediaQuery.textScalerOf`) internally so surrounding screens and
+/// `InAppWebView` never rebuild when screen metrics or safe insets change.
 class CustomBottomNav extends StatefulWidget {
   final int selectedIndex;
   final ValueChanged<int> onTabSelected;
-  final bool isArabic;
+  final String barLanguage;
   final int cartCount;
   final bool showBack;
   final VoidCallback? onBack;
@@ -16,11 +26,13 @@ class CustomBottomNav extends StatefulWidget {
     super.key,
     required this.selectedIndex,
     required this.onTabSelected,
-    this.isArabic = true,
+    this.barLanguage = 'ar',
     this.cartCount = 0,
     this.showBack = false,
     this.onBack,
   });
+
+  bool get isArabic => barLanguage != 'en';
 
   @override
   State<CustomBottomNav> createState() => _CustomBottomNavState();
@@ -31,21 +43,46 @@ class _CustomBottomNavState extends State<CustomBottomNav> {
   bool _isDragging = false;
 
   static const _tabsAr = [
-    ('الرئيسية', Icons.home_outlined), ('السلة', Icons.shopping_bag_outlined),
-    ('تسجيل الدخول', Icons.person_outline_rounded), ('بحث', Icons.search_rounded),
+    ('الرئيسية', Icons.home_outlined),
+    ('الأقسام', Icons.grid_view_rounded),
+    ('السلة', Icons.shopping_bag_outlined),
+    ('حسابي', Icons.person_outline_rounded),
   ];
   static const _tabsEn = [
-    ('Home', Icons.home_outlined), ('Cart', Icons.shopping_bag_outlined),
-    ('Login', Icons.person_outline_rounded), ('Search', Icons.search_rounded),
+    ('Home', Icons.home_outlined),
+    ('Categories', Icons.grid_view_rounded),
+    ('Cart', Icons.shopping_bag_outlined),
+    ('Account', Icons.person_outline_rounded),
   ];
 
   @override
   Widget build(BuildContext context) {
-    final tabs = widget.isArabic ? _tabsAr : _tabsEn;
+    final r = context.responsive;
+    final viewPadding = MediaQuery.paddingOf(context);
+    final compactScaler = context.compactTextScaler;
+    final isArabic = widget.isArabic;
+    final tabs = isArabic ? _tabsAr : _tabsEn;
+
+    final barHeight = r.bottomNavHeight;
+    final pillInset = r.isTablet ? 6.0 : 5.0;
+    final innerHeight = (barHeight - 2.0).clamp(48.0, 80.0);
+    final pillHeight = (innerHeight - pillInset * 2).clamp(40.0, 64.0);
+    final iconSize = r.icon(21.0, min: 19.0, max: 24.0);
+    final labelFontSize = r.sp(10.0, min: 9.5, max: 12.0);
+    final backSlotWidth = r.isTablet ? 56.0 : (r.isCompactPhone ? 48.0 : 50.0);
+    final hMargin = r.bottomNavHorizontalMargin;
+    final leftMargin = math.max(hMargin, viewPadding.left + 8.0);
+    final rightMargin = math.max(hMargin, viewPadding.right + 8.0);
+    final baseBottomGap = r.isTablet ? 18.0 : r.s(12.0, min: 10.0, max: 16.0);
+    final bottomMargin = viewPadding.bottom + baseBottomGap;
 
     return GlassNavbarDecoration(
+      height: barHeight,
+      borderRadius: (barHeight / 2) + 3.0,
+      maxWidth: r.bottomNavMaxWidth,
+      margin: EdgeInsets.fromLTRB(leftMargin, 0.0, rightMargin, bottomMargin),
       child: Directionality(
-        textDirection: widget.isArabic ? TextDirection.rtl : TextDirection.ltr,
+        textDirection: isArabic ? TextDirection.rtl : TextDirection.ltr,
         child: Row(
           children: [
             AnimatedSize(
@@ -53,7 +90,11 @@ class _CustomBottomNavState extends State<CustomBottomNav> {
               curve: Curves.easeOutCubic,
               child: widget.showBack
                   ? _NavBackSlot(
-                      isArabic: widget.isArabic,
+                      isArabic: isArabic,
+                      width: backSlotWidth,
+                      iconSize: r.icon(18.5, min: 17.0, max: 21.0),
+                      labelFontSize: labelFontSize,
+                      textScaler: compactScaler,
                       onTap: widget.onBack,
                     )
                   : const SizedBox.shrink(),
@@ -64,7 +105,7 @@ class _CustomBottomNavState extends State<CustomBottomNav> {
                   final w = constraints.maxWidth;
                   final tabW = w / 4;
                   final target =
-                      (widget.isArabic
+                      (isArabic
                           ? (3 - widget.selectedIndex)
                           : widget.selectedIndex) *
                       tabW;
@@ -76,8 +117,11 @@ class _CustomBottomNavState extends State<CustomBottomNav> {
                     behavior: HitTestBehavior.opaque,
                     onTapUp: (d) {
                       if (tabW <= 0) return;
-                      final raw = (d.localPosition.dx / tabW).floor().clamp(0, 3);
-                      widget.onTabSelected(widget.isArabic ? (3 - raw) : raw);
+                      final raw = (d.localPosition.dx / tabW).floor().clamp(
+                        0,
+                        3,
+                      );
+                      widget.onTabSelected(isArabic ? (3 - raw) : raw);
                     },
                     onHorizontalDragStart: (d) => setState(() {
                       _isDragging = true;
@@ -97,13 +141,15 @@ class _CustomBottomNavState extends State<CustomBottomNav> {
                         _isDragging = false;
                         _dragX = null;
                       });
-                      widget.onTabSelected(widget.isArabic ? (3 - raw) : raw);
+                      widget.onTabSelected(isArabic ? (3 - raw) : raw);
                     },
                     child: Stack(
                       children: [
                         LiquidGlassPill(
                           left: pillLeft + 4.0,
                           width: pillW,
+                          top: pillInset,
+                          height: pillHeight,
                           isDragging: _isDragging,
                         ),
                         Row(
@@ -114,34 +160,45 @@ class _CustomBottomNavState extends State<CustomBottomNav> {
                                 : Colors.white.withValues(alpha: 0.78);
                             return Expanded(
                               child: Center(
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    i == 1
-                                        ? NavCartIcon(
-                                            icon: tabs[i].$2,
-                                            color: col,
-                                            count: widget.cartCount,
-                                          )
-                                        : Icon(
-                                            tabs[i].$2,
-                                            size: 21.0,
-                                            color: col,
-                                          ),
-                                    const SizedBox(height: 2.0),
-                                    Text(
-                                      tabs[i].$1,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 10.0,
-                                        color: col,
-                                        fontWeight: sel
-                                            ? FontWeight.w700
-                                            : FontWeight.w500,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 2.0,
+                                  ),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      i == 2
+                                          ? NavCartIcon(
+                                              icon: tabs[i].$2,
+                                              color: col,
+                                              count: widget.cartCount,
+                                              iconSize: iconSize,
+                                              textScaler: compactScaler,
+                                            )
+                                          : Icon(
+                                              tabs[i].$2,
+                                              size: iconSize,
+                                              color: col,
+                                            ),
+                                      SizedBox(height: r.isTablet ? 3.0 : 2.0),
+                                      Text(
+                                        tabs[i].$1,
+                                        maxLines: 1,
+                                        softWrap: false,
+                                        overflow: TextOverflow.ellipsis,
+                                        textScaler: compactScaler,
+                                        style: TextStyle(
+                                          fontSize: labelFontSize,
+                                          height: 1.15,
+                                          color: col,
+                                          fontWeight: sel
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                        ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ),
                             );
@@ -162,9 +219,20 @@ class _CustomBottomNavState extends State<CustomBottomNav> {
 
 class _NavBackSlot extends StatelessWidget {
   final bool isArabic;
+  final double width;
+  final double iconSize;
+  final double labelFontSize;
+  final TextScaler textScaler;
   final VoidCallback? onTap;
 
-  const _NavBackSlot({required this.isArabic, this.onTap});
+  const _NavBackSlot({
+    required this.isArabic,
+    required this.width,
+    required this.iconSize,
+    required this.labelFontSize,
+    required this.textScaler,
+    this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -176,31 +244,38 @@ class _NavBackSlot extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: SizedBox(
-          width: 48.0,
+          width: width,
           height: double.infinity,
           child: Row(
             children: [
               Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.arrow_back_ios_new_rounded,
-                      size: 19.0,
-                      color: col,
-                    ),
-                    const SizedBox(height: 2.0),
-                    Text(
-                      isArabic ? 'رجوع' : 'Back',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 10.0,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 2.0),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.arrow_back_ios_new_rounded,
+                        size: iconSize,
                         color: col,
-                        fontWeight: FontWeight.w600,
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 2.0),
+                      Text(
+                        isArabic ? 'رجوع' : 'Back',
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                        textScaler: textScaler,
+                        style: TextStyle(
+                          fontSize: labelFontSize,
+                          height: 1.15,
+                          color: col,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               Container(

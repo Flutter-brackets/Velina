@@ -25,6 +25,7 @@ class AppStrings {
 
   // Bottom Navigation Tabs
   static const String navHome = 'الرئيسية';
+  static const String navCategories = 'الأقسام';
   static const String navOffers = 'العروض والأقسام';
   static const String navCart = 'السلة';
   static const String navProfile = 'حسابي';
@@ -36,4 +37,5 @@ class AppStrings {
 
   // Storage Keys
   static const String keyOnboardingCompleted = 'onboarding_completed';
+  static const String keyBarLanguage = 'velina_bar_language';
 }

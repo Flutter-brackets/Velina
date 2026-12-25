@@ -1,309 +1,720 @@
 import 'dom_cleaner_css.dart';
 
-/// Clean DOM cleaner and reactive Salla modal/drawer watcher for Velina WebView.
+/// Clean, host-scoped DOM cleaner, sticky bottom-bar detector, prefetching
+/// engine, and reactive overlay/language watcher for Velina WebView.
+///
+/// Strictly scoped to `velinaboutiquesa.com` main frame and never registers
+/// an `unload` listener so browser `bfcache` stays active.
 class DomCleanerScript {
   const DomCleanerScript._();
 
-  static final String script =
+  /// Runs at `AT_DOCUMENT_START` (`forMainFrameOnly: true`) to mark root
+  /// classes and inject [DomCleanerCss.css] before first paint.
+  static final String startScript =
       '''
 (function() {
   try {
-  function injectSafeStyle() {
-    var root = document.head || document.documentElement; if (!root || document.getElementById('velina-clean-style')) return;
-    var s = document.createElement('style'); s.id = 'velina-clean-style'; s.textContent = `${DomCleanerCss.css}`; root.appendChild(s);
-  }
-  function hideNode(el) {
-    if (!el || !el.style) return;
-    el.style.setProperty('display', 'none', 'important');
-    el.style.setProperty('visibility', 'hidden', 'important');
-    el.style.setProperty('opacity', '0', 'important');
-    el.style.setProperty('pointer-events', 'none', 'important');
-    el.style.setProperty('width', '0', 'important');
-    el.style.setProperty('height', '0', 'important');
-  }
-  function restoreHiddenScrollBtn(el) {
-    if (!el || !el.style) return;
-    el.removeAttribute('data-velina-hidden');
-    el.style.removeProperty('display');
-    el.style.removeProperty('visibility');
-    el.style.removeProperty('opacity');
-    el.style.removeProperty('pointer-events');
-    el.style.removeProperty('width');
-    el.style.removeProperty('height');
-  }
-  function isMoatmtWidget(el) {
-    if (!el || el.nodeType !== 1) return false;
-    var tag = (el.tagName || '').toLowerCase();
-    var id = (el.id || '').toLowerCase();
-    var cls = typeof el.className === 'string' ? el.className.toLowerCase() : '';
-    if (tag === 'main' || tag === 'header' || tag === 'footer' || id === 'app' || (el.querySelector && el.querySelector('main, #app, header, footer'))) return false;
-    if (tag.indexOf('widget-host') !== -1 || id.indexOf('widget-host') !== -1 || cls.indexOf('widget-host') !== -1 || tag.indexOf('moatmt') !== -1 || id.indexOf('moatmt') !== -1 || cls.indexOf('moatmt') !== -1) return true;
-    return !!(el.shadowRoot && el.shadowRoot.querySelector('#moatmt_chat_widget, #moatmt-widget-send-button, .moatmt-chat-box'));
-  }
-  function killMoatmtHost(el) {
-    hideNode(el);
-    if (el && el.shadowRoot) {
-      var inner = el.shadowRoot.querySelectorAll('#moatmt_chat_widget, #moatmt-widget-send-button, .moatmt-chat-box');
-      for (var s = 0; s < inner.length; s++) hideNode(inner[s]);
+    var host = (window.location && window.location.hostname || '').toLowerCase();
+    var isStore = host === 'velinaboutiquesa.com' || host.endsWith('.velinaboutiquesa.com');
+    if (!isStore) return;
+
+    var docEl = document.documentElement;
+    if (!docEl) return;
+
+    docEl.classList.add('velina-app');
+
+    var ua = navigator.userAgent || '';
+    var isIos = /(iPhone|iPad|iPod)/i.test(ua) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (isIos) {
+      docEl.classList.add('velina-ios');
     }
-  }
-  function isDrawerOpen() {
-    var d = document.documentElement, b = document.body;
-    return d.classList.contains('mm-wrapper_opened') || d.classList.contains('mm-wrapper--opened') || d.classList.contains('mm-ocd--open') || (b && (b.classList.contains('mm-ocd--open') || b.classList.contains('s-drawer-open'))) || !!document.querySelector('.mm-menu_opened, .mm-menu--opened, .mm-ocd--open, salla-mobile-menu[open], #mobile-menu.mm-menu_opened');
-  }
-  var lastDrawer = null;
-  function checkDrawer() {
-    var open = isDrawerOpen();
-    if (open !== lastDrawer) {
-      lastDrawer = open;
-      if (window.flutter_inappwebview && window.flutter_inappwebview.callHandler) window.flutter_inappwebview.callHandler('onDrawerStateChanged', open);
+
+    var path = (window.location && window.location.pathname || '').toLowerCase();
+    var isCheckout = host.indexOf('checkout') !== -1 ||
+      host.indexOf('payment') !== -1 ||
+      path.indexOf('/checkout') !== -1 ||
+      path.indexOf('/payment') !== -1;
+    var isProduct = /\\/p\\d+(?:\$|[/?#])/i.test(path);
+    docEl.classList.toggle('velina-checkout', isCheckout);
+    docEl.classList.toggle('velina-hide-nav', isCheckout || isProduct);
+
+    if (!document.getElementById('velina-clean-style')) {
+      var style = document.createElement('style');
+      style.id = 'velina-clean-style';
+      style.textContent = `${DomCleanerCss.css}`;
+      (document.head || docEl).appendChild(style);
     }
-  }
-  function isActuallyRendered(node) {
-    if (!node || !node.isConnected) return false;
-    var r = node.getBoundingClientRect();
-    if (r.width < 40 || r.height < 40) return false;
-    if (r.bottom <= 0 || r.top >= window.innerHeight || r.right <= 0 || r.left >= window.innerWidth) return false;
-    var cur = node;
-    while (cur && cur.nodeType === 1) {
-      if (cur.getAttribute('aria-hidden') === 'true') return false;
-      var st = window.getComputedStyle(cur);
-      if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) < 0.05) return false;
-      cur = cur.parentElement || (cur.getRootNode && cur.getRootNode().host) || null;
+  } catch (e) {}
+})();
+''';
+
+  /// Runs at `AT_DOCUMENT_END` (`forMainFrameOnly: true`) for sticky product &
+  /// active-cart bottom-bar detection, mobile drawer close-button cleanup,
+  /// Speculation Rules / iOS prefetching, floating widget cleanup, debounced
+  /// overlay detection, confirmed language sync, and bottom-nav JS helpers.
+  static const String endScript = r'''
+(function() {
+  try {
+    var host = (window.location && window.location.hostname || '').toLowerCase();
+    var isStore = host === 'velinaboutiquesa.com' || host.endsWith('.velinaboutiquesa.com');
+    if (!isStore) return;
+    if (window.__velinaEndInit) return;
+    window.__velinaEndInit = true;
+
+    function callFlutter(name, payload) {
+      try {
+        if (window.flutter_inappwebview && typeof window.flutter_inappwebview.callHandler === 'function') {
+          window.flutter_inappwebview.callHandler(name, payload);
+        }
+      } catch (e) {}
     }
-    return true;
-  }
-  function isModalVisible(el) {
-    if (!el || !el.isConnected) return false;
-    if (el.getAttribute('aria-hidden') === 'true' || el.getAttribute('open') === 'false' || el.getAttribute('is-open') === 'false') return false;
-    var subSel = '.s-modal-body, .s-modal-wrapper, .s-modal-sub-wrapper, .s-modal-content, .s-search-results, [role="dialog"], iframe';
-    var subs = el.querySelectorAll(subSel);
-    if ((!subs || !subs.length) && el.shadowRoot) subs = el.shadowRoot.querySelectorAll(subSel);
-    if (subs && subs.length) {
-      for (var i = 0; i < subs.length; i++) {
-        if (isActuallyRendered(subs[i])) return true;
+
+    function isCheckoutRoute() {
+      var h = (window.location && window.location.hostname || '').toLowerCase();
+      var p = (window.location && window.location.pathname || '').toLowerCase();
+      return h.indexOf('checkout') !== -1 ||
+        h.indexOf('payment') !== -1 ||
+        p.indexOf('/checkout') !== -1 ||
+        p.indexOf('/payment') !== -1;
+    }
+
+    function isProductRoute() {
+      var p = (window.location && window.location.pathname || '').toLowerCase();
+      return /\/p\d+(?:$|[/?#])/i.test(p);
+    }
+
+    function isRenderedBox(node, minW, minH) {
+      if (!node || !node.isConnected) return false;
+      var r = node.getBoundingClientRect();
+      if (r.width < (minW || 40) || r.height < (minH || 40)) return false;
+      if (r.bottom <= 0 || r.top >= window.innerHeight || r.right <= 0 || r.left >= window.innerWidth) {
+        return false;
+      }
+      var cur = node;
+      while (cur && cur.nodeType === 1) {
+        if (cur.getAttribute('aria-hidden') === 'true') return false;
+        var st = window.getComputedStyle(cur);
+        if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) < 0.05) {
+          return false;
+        }
+        cur = cur.parentElement || (cur.getRootNode && cur.getRootNode().host) || null;
+      }
+      return true;
+    }
+
+    function isClickableVisible(node) {
+      if (!node || !node.isConnected) return false;
+      var r = node.getBoundingClientRect();
+      if (r.width < 8 || r.height < 8) return false;
+      var cur = node;
+      while (cur && cur.nodeType === 1) {
+        if (cur.getAttribute('aria-hidden') === 'true') return false;
+        var st = window.getComputedStyle(cur);
+        if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) < 0.05) {
+          return false;
+        }
+        cur = cur.parentElement || (cur.getRootNode && cur.getRootNode().host) || null;
+      }
+      return true;
+    }
+
+    /* 1. Detect product pages & visible fixed/sticky purchase/cart bars */
+    var STICKY_BAR_SELECTORS = [
+      '.sticky-product-bar',
+      '[class*="sticky-product"]',
+      '[class*="product-sticky"]',
+      '.s-product-sticky',
+      '.cart-submit-wrap',
+      '[class*="cart-summary-sticky"]',
+      '[class*="sticky-cart"]',
+      '[class*="cart-footer"]',
+      '[class*="summary-footer"]'
+    ].join(',');
+
+    function hasProductOrCartAction(el) {
+      if (!el || !el.querySelector) return false;
+      if (el.querySelector('salla-add-product-button, salla-quick-buy, salla-quantity-input, button[type="submit"], [data-cart-submit]')) {
+        return true;
+      }
+      var txt = (el.textContent || '').toLowerCase();
+      return txt.indexOf('أضف إلى السلة') !== -1 ||
+        txt.indexOf('اضف للسلة') !== -1 ||
+        txt.indexOf('اشتر الآن') !== -1 ||
+        txt.indexOf('إتمام الطلب') !== -1 ||
+        txt.indexOf('اتمام الطلب') !== -1 ||
+        txt.indexOf('الإجمالي') !== -1 ||
+        txt.indexOf('add to cart') !== -1 ||
+        txt.indexOf('buy now') !== -1 ||
+        txt.indexOf('checkout') !== -1;
+    }
+
+    function detectStickyBottomActionBar() {
+      var checkout = isCheckoutRoute();
+      if (checkout) return true;
+
+      if (isProductRoute()) return true;
+      if (document.body && document.body.classList.contains('product-single')) {
+        return true;
+      }
+
+      // Single-product purchase button outside product listing cards.
+      var addBtn = document.querySelector(
+        'form.product-form salla-add-product-button, .product-single salla-add-product-button, .sticky-product-bar salla-add-product-button'
+      );
+      if (addBtn && isRenderedBox(addBtn, 60, 30)) {
+        return true;
+      }
+
+      var vh = window.innerHeight || 0;
+      var vw = window.innerWidth || 0;
+      if (vh <= 0 || vw <= 0) return false;
+
+      var known = document.querySelectorAll(STICKY_BAR_SELECTORS);
+      for (var i = 0; i < known.length; i++) {
+        var kEl = known[i];
+        var kst = window.getComputedStyle(kEl);
+        if (kst.position !== 'fixed' && kst.position !== 'sticky') continue;
+        if (!isRenderedBox(kEl, vw * 0.5, 40)) continue;
+        var kr = kEl.getBoundingClientRect();
+        if (kr.bottom >= vh - 48 && kr.height <= 280) {
+          return true;
+        }
+      }
+
+      var path = (window.location.pathname || '').toLowerCase();
+      var onCartOrProduct = path.indexOf('/cart') !== -1 ||
+        !!document.querySelector('.product-form, form[action*="cart"]');
+      if (onCartOrProduct && document.body) {
+        var nodes = document.body.querySelectorAll('div, section, form, aside');
+        for (var j = 0; j < nodes.length; j++) {
+          var el = nodes[j];
+          if (el.closest('header, nav, salla-modal, salla-login-modal, [role="dialog"]')) continue;
+          var st = window.getComputedStyle(el);
+          if (st.position !== 'fixed' && st.position !== 'sticky') continue;
+          if (!isRenderedBox(el, vw * 0.55, 42)) continue;
+          var r = el.getBoundingClientRect();
+          if (r.height > 280 || r.bottom < vh - 48 || r.top > vh) continue;
+          if (hasProductOrCartAction(el)) {
+            return true;
+          }
+        }
+      }
+
+      return false;
+    }
+
+    var lastStickyBar = null;
+    function syncStickyBottomBarState(force) {
+      var checkout = isCheckoutRoute();
+      var hasSticky = detectStickyBottomActionBar();
+      var docEl = document.documentElement;
+      if (docEl) {
+        docEl.classList.toggle('velina-checkout', checkout);
+        docEl.classList.toggle('velina-hide-nav', checkout || hasSticky);
+      }
+      if (force || hasSticky !== lastStickyBar) {
+        lastStickyBar = hasSticky;
+        callFlutter('stickyBottomBar', hasSticky);
+      }
+    }
+
+    /* 2. Hide Salla mobile drawer red X close button (keep modal closes intact) */
+    var MODAL_GUARD_SELECTOR =
+      'salla-login-modal, salla-modal, salla-localization-modal, .s-login-modal, .s-modal, [role="dialog"], [aria-modal="true"], [class*="filter"]';
+
+    function hideDrawerCloseNode(el) {
+      if (!el || el.nodeType !== 1) return;
+      if (el.closest && el.closest(MODAL_GUARD_SELECTOR)) return;
+      el.classList.add('velina-hidden-drawer-close');
+      el.style.setProperty('display', 'none', 'important');
+      el.style.setProperty('visibility', 'hidden', 'important');
+      el.style.setProperty('pointer-events', 'none', 'important');
+    }
+
+    function hideMobileDrawerCloseButton() {
+      var direct = document.querySelectorAll(
+        '.close-mobile-menu, #mobile-menu .close-mobile-menu, .mm-menu .close-mobile-menu, salla-menu-drawer .close-mobile-menu, [class*="close-mobile-menu"], .mobile-menu-close, [id*="mobile-menu"] .sicon-cancel, .mm-btn_close, .mm-btn--close, .mm-ocd__close, a[href="#mm-0"].close-mobile-menu'
+      );
+      for (var i = 0; i < direct.length; i++) {
+        hideDrawerCloseNode(direct[i]);
+      }
+
+      var drawers = document.querySelectorAll('#mobile-menu, .mm-menu, salla-menu-drawer, salla-mobile-menu');
+      for (var d = 0; d < drawers.length; d++) {
+        var drawer = drawers[d];
+        if (drawer.shadowRoot) {
+          var sBtns = drawer.shadowRoot.querySelectorAll(
+            '.close-mobile-menu, .mobile-menu-close, [class*="close-mobile-menu"], .sicon-cancel, .mm-btn_close'
+          );
+          for (var s = 0; s < sBtns.length; s++) hideDrawerCloseNode(sBtns[s]);
+        }
+
+        // Check sibling close buttons positioned on the edge of the drawer.
+        var parent = drawer.parentElement;
+        if (parent) {
+          var siblings = parent.children;
+          for (var k = 0; k < siblings.length; k++) {
+            var sib = siblings[k];
+            if (sib === drawer || (sib.closest && sib.closest(MODAL_GUARD_SELECTOR))) continue;
+            var tag = (sib.tagName || '').toLowerCase();
+            if (tag !== 'a' && tag !== 'button') continue;
+            var cls = typeof sib.className === 'string' ? sib.className.toLowerCase() : '';
+            var href = (sib.getAttribute('href') || '').toLowerCase();
+            var hasCancelIcon = !!(sib.querySelector && sib.querySelector('.sicon-cancel, .sicon-close'));
+            if (cls.indexOf('close') !== -1 || href === '#mm-0' || hasCancelIcon) {
+              hideDrawerCloseNode(sib);
+            }
+          }
+        }
+      }
+    }
+
+    /* 3. Hide floating WhatsApp / "تواصل معنا" / chat widgets (keep inline links) */
+    function isFloatingContactWidget(el) {
+      if (!el || el.nodeType !== 1) return false;
+      var tag = (el.tagName || '').toLowerCase();
+      var id = (el.id || '').toLowerCase();
+      var cls = typeof el.className === 'string' ? el.className.toLowerCase() : '';
+      if (tag === 'main' || tag === 'header' || tag === 'body' || tag === 'html' || id === 'app') return false;
+      if (id.indexOf('moatmt') !== -1 || cls.indexOf('moatmt') !== -1 ||
+          tag.indexOf('moatmt') !== -1 || tag.indexOf('widget-host') !== -1 ||
+          id.indexOf('widget-host') !== -1 || cls.indexOf('widget-host') !== -1) {
+        return true;
+      }
+      return !!(el.shadowRoot && el.shadowRoot.querySelector('#moatmt_chat_widget, #moatmt-widget-send-button, .moatmt-chat-box'));
+    }
+
+    function markHiddenFloat(el) {
+      if (!el || !el.classList) return;
+      el.classList.add('velina-hidden-float');
+      if (el.shadowRoot) {
+        var inner = el.shadowRoot.querySelectorAll('#moatmt_chat_widget, #moatmt-widget-send-button, .moatmt-chat-box');
+        for (var i = 0; i < inner.length; i++) {
+          inner[i].style.setProperty('display', 'none', 'important');
+        }
+      }
+    }
+
+    function hideFloatingClutter() {
+      if (!document.body) return;
+      var kids = document.body.children;
+      for (var k = 0; k < kids.length; k++) {
+        if (isFloatingContactWidget(kids[k])) markHiddenFloat(kids[k]);
+      }
+
+      var links = document.querySelectorAll(
+        'a[href*="wa.me"], a[href*="whatsapp"], a[aria-label*="تواصل"], button[aria-label*="تواصل"], a[aria-label*="whatsapp" i], button[aria-label*="whatsapp" i]'
+      );
+      for (var i = 0; i < links.length; i++) {
+        var el = links[i];
+        if (el.closest('header, nav, main form, .product-form, salla-add-product-button, .sticky-product-bar, .cart-submit-wrap')) continue;
+        var cur = el;
+        while (cur && cur !== document.body && cur !== document.documentElement) {
+          var tag = (cur.tagName || '').toLowerCase();
+          if (tag === 'main' || tag === 'header' || cur.id === 'app') break;
+          var st = window.getComputedStyle(cur);
+          if (st.position === 'fixed') {
+            var r = cur.getBoundingClientRect();
+            if (r.width > 0 && r.width <= 320 && r.height > 0 && r.height <= 160 &&
+                !cur.querySelector('main, header, #app, form, salla-add-product-button')) {
+              markHiddenFloat(cur);
+              break;
+            }
+          }
+          cur = cur.parentElement;
+        }
+      }
+    }
+
+    /* 4. Instant Navigation Prefetching: Speculation Rules + iOS WebKit fallback */
+    var EXCLUDED_PREFIXES = ['/cart', '/checkout', '/auth', '/login', '/logout'];
+
+    function isPrefetchableAnchor(a) {
+      if (!a || !a.href) return null;
+      var rel = (a.getAttribute('rel') || '').toLowerCase();
+      if (rel.split(/\s+/).indexOf('nofollow') !== -1) return null;
+      if (a.hasAttribute('download')) return null;
+      if ((a.getAttribute('target') || '').toLowerCase() === '_blank') return null;
+
+      var url;
+      try {
+        url = new URL(a.href, window.location.href);
+      } catch (e) {
+        return null;
+      }
+      if (url.origin !== window.location.origin) return null;
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+      if (url.search && url.search.length > 0) return null;
+      if (url.pathname === window.location.pathname) return null;
+
+      var lowerPath = url.pathname.toLowerCase();
+      if (lowerPath.indexOf('oauth') !== -1) return null;
+      var stripped = lowerPath.replace(/^\/(ar|en)(?=\/|$)/, '') || '/';
+      for (var i = 0; i < EXCLUDED_PREFIXES.length; i++) {
+        var prefix = EXCLUDED_PREFIXES[i];
+        if (stripped === prefix || stripped.indexOf(prefix + '/') === 0 ||
+            lowerPath === prefix || lowerPath.indexOf(prefix + '/') === 0) {
+          return null;
+        }
+      }
+      return url.origin + url.pathname;
+    }
+
+    function initPrefetching() {
+      var supportsSpeculation = typeof HTMLScriptElement !== 'undefined' &&
+        typeof HTMLScriptElement.supports === 'function' &&
+        HTMLScriptElement.supports('speculationrules');
+
+      if (supportsSpeculation) {
+        if (!document.getElementById('velina-speculation-rules')) {
+          var s = document.createElement('script');
+          s.id = 'velina-speculation-rules';
+          s.type = 'speculationrules';
+          s.textContent = JSON.stringify({
+            prefetch: [
+              {
+                where: {
+                  and: [
+                    { href_matches: '/*' },
+                    { not: { href_matches: '/cart*' } },
+                    { not: { href_matches: '/*/cart*' } },
+                    { not: { href_matches: '/checkout*' } },
+                    { not: { href_matches: '/*/checkout*' } },
+                    { not: { href_matches: '/auth*' } },
+                    { not: { href_matches: '/*/auth*' } },
+                    { not: { href_matches: '/login*' } },
+                    { not: { href_matches: '/*/login*' } },
+                    { not: { href_matches: '/logout*' } },
+                    { not: { href_matches: '/*/logout*' } },
+                    { not: { href_matches: '*oauth*' } },
+                    { not: { href_matches: '*?*' } },
+                    { not: { selector_matches: '[rel~="nofollow"], [download], [target="_blank"]' } }
+                  ]
+                },
+                eagerness: 'moderate'
+              }
+            ]
+          });
+          (document.head || document.documentElement).appendChild(s);
+        }
+        return;
+      }
+
+      var prefetched = Object.create(null);
+      var count = 0;
+      var MAX_PREFETCH = 20;
+
+      function onIntent(e) {
+        if (count >= MAX_PREFETCH) return;
+        var target = e.target;
+        var a = target && target.closest ? target.closest('a[href]') : null;
+        var cleanUrl = isPrefetchableAnchor(a);
+        if (!cleanUrl || prefetched[cleanUrl]) return;
+        prefetched[cleanUrl] = true;
+        count++;
+        var link = document.createElement('link');
+        link.rel = 'prefetch';
+        link.as = 'document';
+        link.href = cleanUrl;
+        (document.head || document.documentElement).appendChild(link);
+      }
+
+      document.addEventListener('touchstart', onIntent, { passive: true, capture: true });
+      document.addEventListener('pointerdown', onIntent, { passive: true, capture: true });
+    }
+
+    /* 5. Accurate drawer, modal, dropdown & blur/backdrop detection */
+    function isDrawerOpen() {
+      var d = document.documentElement;
+      var b = document.body;
+      if (d && (d.classList.contains('mm-wrapper_opened') ||
+          d.classList.contains('mm-wrapper--opened') ||
+          d.classList.contains('mm-ocd--open'))) {
+        return true;
+      }
+      if (b && (b.classList.contains('mm-ocd--open') ||
+          b.classList.contains('s-drawer-open'))) {
+        return true;
+      }
+      return !!document.querySelector(
+        '.mm-menu_opened, .mm-menu--opened, .mm-ocd--open, salla-mobile-menu[open], salla-menu-drawer[open], #mobile-menu.mm-menu_opened, .s-drawer--open'
+      );
+    }
+
+    function isModalOrDropdownVisible(el) {
+      if (!el || !el.isConnected) return false;
+      if (el.getAttribute('aria-hidden') === 'true' ||
+          el.getAttribute('open') === 'false' ||
+          el.getAttribute('is-open') === 'false') {
+        return false;
+      }
+      var subSel = '.s-modal-body, .s-modal-wrapper, .s-modal-sub-wrapper, .s-modal-content, .s-search-results, .s-dropdown-content, .s-user-menu-dropdown, [role="dialog"], [role="menu"], iframe';
+      var subs = el.querySelectorAll(subSel);
+      if ((!subs || !subs.length) && el.shadowRoot) {
+        subs = el.shadowRoot.querySelectorAll(subSel);
+      }
+      if (subs && subs.length) {
+        for (var i = 0; i < subs.length; i++) {
+          if (isRenderedBox(subs[i], 40, 40)) return true;
+        }
+        return false;
+      }
+      return isRenderedBox(el, 40, 40);
+    }
+
+    function isBackdropOverlayVisible() {
+      var backdrops = document.querySelectorAll(
+        '.s-modal-backdrop, .s-overlay, .mm-wrapper__blocker, .mm-ocd__backdrop, [class*="modal-backdrop"], [class*="modal-overlay"]'
+      );
+      for (var i = 0; i < backdrops.length; i++) {
+        var el = backdrops[i];
+        var st = window.getComputedStyle(el);
+        if (st.position !== 'fixed' && st.position !== 'absolute') continue;
+        if (isRenderedBox(el, 180, 180)) return true;
       }
       return false;
     }
-    return isActuallyRendered(el);
-  }
-  function isAnyOverlayOpen() {
-    if (isDrawerOpen()) return true;
-    var modals = document.querySelectorAll('salla-login-modal, salla-modal, salla-search, .s-login-modal, .s-modal, [role="dialog"]');
-    for (var i = 0; i < modals.length; i++) {
-      if (isModalVisible(modals[i])) return true;
+
+    function isAnyModalOpen() {
+      var overlays = document.querySelectorAll(
+        'salla-login-modal, salla-modal, salla-search, salla-localization-modal, salla-user-menu, .s-login-modal, .s-modal, [role="dialog"], [aria-modal="true"]'
+      );
+      for (var i = 0; i < overlays.length; i++) {
+        if (isModalOrDropdownVisible(overlays[i])) return true;
+      }
+      return isBackdropOverlayVisible();
     }
-    return false;
-  }
-  function updateCartH() {
-    if (window.location.pathname.indexOf('/cart') !== -1) {
-      var bar = document.querySelector('.cart-submit-wrap, [class*="cart-summary-sticky"], [class*="sticky-cart"]');
-      if (bar) { var h = Math.round(bar.getBoundingClientRect().height); if (h > 50) document.documentElement.style.setProperty('--velina-cart-footer-h', h + 'px'); }
+
+    /* 6. Confirmed language sync from live DOM attributes */
+    var lastLangSig = null;
+    function syncConfirmedLanguage() {
+      var docEl = document.documentElement;
+      if (!docEl || isCheckoutRoute()) return;
+      var lang = (docEl.getAttribute('lang') || '').trim().toLowerCase();
+      var dir = (docEl.getAttribute('dir') || '').trim().toLowerCase();
+      var url = window.location.href || '';
+      var sig = lang + '|' + dir + '|' + window.location.pathname;
+      if (sig === lastLangSig) return;
+      lastLangSig = sig;
+      if (lang || dir) {
+        callFlutter('onLanguageConfirmed', { lang: lang, dir: dir, url: url });
+      }
     }
-  }
-  function liftCartSummary() {
-    if (window.location.pathname.indexOf('/cart') === -1 && window.location.pathname.indexOf('/checkout') === -1) return;
-    if (window._vTouch || window._vScroll) return;
-    var bar = window._vCartBar && window._vCartBar.isConnected ? window._vCartBar : null;
-    if (!bar) { bar = document.querySelector('.cart-submit-wrap, [class*="cart-summary-sticky"], [class*="sticky-cart"]'); if (bar) window._vCartBar = bar; }
-    if (bar) { bar.style.setProperty('bottom', '82px', 'important'); bar.style.setProperty('z-index', '25', 'important'); }
-  }
-  function hideFloatingWhatsApp() {
-    var list = document.querySelectorAll('salla-chat-widget, .salla-chat-widget, #wa-widget-send-button, [id*="moatmt"], [class*="moatmt"], [id*="widget-host"], [class*="widget-host"], moatmt-widget-host, #moatmt_chat_widget, #moatmt-widget-send-button, .moatmt-chat-box');
-    for (var i = 0; i < list.length; i++) killMoatmtHost(list[i]);
-    var kids = document.body ? document.body.children : [];
-    for (var k = 0; k < kids.length; k++) {
-      if (isMoatmtWidget(kids[k])) killMoatmtHost(kids[k]);
+
+    var lastDrawer = null;
+    var lastModal = null;
+    var syncTimer = null;
+
+    function runSync(force) {
+      syncStickyBottomBarState(!!force);
+      hideMobileDrawerCloseButton();
+      hideFloatingClutter();
+      syncConfirmedLanguage();
+
+      var drawerOpen = isDrawerOpen();
+      if (force || drawerOpen !== lastDrawer) {
+        lastDrawer = drawerOpen;
+        callFlutter('onDrawerStateChanged', drawerOpen);
+      }
+
+      var modalOpen = drawerOpen || isAnyModalOpen();
+      if (force || modalOpen !== lastModal) {
+        lastModal = modalOpen;
+        callFlutter('onModalState', modalOpen);
+      }
     }
-    var wa = document.querySelectorAll('a[href*="wa.me"], a[href*="whatsapp"]');
-    for (var j = 0; j < wa.length; j++) {
-      var a = wa[j];
-      if (a.closest && a.closest('form, .product-form, salla-add-product-button, salla-quick-buy, salla-quantity-input, salla-button, .sticky-product-bar, header, nav, footer, .cart-submit-wrap, [class*="cart-total"]')) continue;
-      var cur = a; while (cur && cur !== document.body && cur !== document.documentElement) {
-        var tag = (cur.tagName || '').toLowerCase();
-        if (tag === 'body' || tag === 'html' || tag === 'main' || cur.id === 'app' || (cur.classList && (cur.classList.contains('app-inner') || cur.classList.contains('mm-page') || cur.classList.contains('mm-slideout')))) break;
-        if (window.getComputedStyle(cur).position === 'fixed') {
-          var r = cur.getBoundingClientRect();
-          if (r.width > 0 && r.width <= 320 && r.height > 0 && r.height <= 160 && !cur.querySelector('main, header, footer, #app')) {
-            hideNode(cur); break;
+
+    function scheduleSync(delayMs) {
+      if (syncTimer) clearTimeout(syncTimer);
+      syncTimer = setTimeout(function() {
+        syncTimer = null;
+        runSync(false);
+      }, delayMs || 70);
+    }
+
+    /* 7. Reliable JS helpers for native bottom-nav tabs & back dismissal */
+    window.__velinaOpenCategories = function() {
+      try {
+        var trigger = document.querySelector(
+          '.mburger, a[href="#mobile-menu"], [data-id="mobile-menu"], .header-btn--menu, .s-mobile-menu-trigger, button[aria-label*="القائمة"], button[aria-label*="menu" i]'
+        );
+        if (trigger && typeof trigger.click === 'function') {
+          trigger.click();
+          scheduleSync(60);
+          return true;
+        }
+        var menu = document.querySelector('salla-mobile-menu, salla-menu-drawer');
+        if (menu && typeof menu.open === 'function') {
+          menu.open();
+          scheduleSync(60);
+          return true;
+        }
+        if (window.salla && salla.event && typeof salla.event.dispatch === 'function' &&
+            document.querySelector('#mobile-menu, salla-mobile-menu, salla-menu-drawer, .mm-menu')) {
+          salla.event.dispatch('mobile-menu::open');
+          scheduleSync(60);
+          return true;
+        }
+      } catch (e) {}
+      return false;
+    };
+
+    window.__velinaCloseDrawer = function() {
+      try {
+        var blocker = document.querySelector('.mm-wrapper__blocker, .mm-ocd__backdrop');
+        if (blocker && typeof blocker.click === 'function') {
+          blocker.click();
+          scheduleSync(60);
+          return true;
+        }
+        var menu = document.querySelector('salla-mobile-menu, salla-menu-drawer');
+        if (menu && typeof menu.close === 'function') {
+          menu.close();
+          scheduleSync(60);
+          return true;
+        }
+        if (document.documentElement) {
+          document.documentElement.classList.remove('mm-wrapper_opened', 'mm-wrapper--opened', 'mm-ocd--open');
+        }
+        if (document.body) {
+          document.body.classList.remove('mm-ocd--open', 's-drawer-open');
+        }
+        scheduleSync(40);
+        return true;
+      } catch (e) {}
+      return false;
+    };
+
+    function querySafe(selector) {
+      try {
+        return document.querySelectorAll(selector);
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function clickVisibleMatch(selectors) {
+      for (var i = 0; i < selectors.length; i++) {
+        var list = querySafe(selectors[i]);
+        for (var j = 0; j < list.length; j++) {
+          var el = list[j];
+          var target = (el.closest && el.closest('button, a, [role="button"]')) || el;
+          if (isClickableVisible(target) && typeof target.click === 'function') {
+            target.click();
+            return true;
           }
         }
-        cur = cur.parentElement;
       }
+      return false;
     }
-  }
-  var scrollTopSel = 'button.scroll-top, #scroll-top, .scroll-top, .btn-scroll-top, [id*="scroll-top"], [class*="scroll-top"], [id*="scroll-to-top"], [class*="scroll-to-top"], #back-to-top, .back-to-top, [id*="back-to-top"], [class*="back-to-top"], [data-back-to-top], .progress-wrap, [class*="progress-wrap"], button[aria-label*="top"], a[aria-label*="top"], button[aria-label*="أعلى"], a[aria-label*="أعلى"]';
-  function watchBodyForMoatmt() {
-    if (window._velinaMoatmtObs || !document.body) return;
-    window._velinaMoatmtObs = true;
+
+    window.__velinaOpenAccount = function() {
+      try {
+        var isLoggedIn = false;
+        if (window.salla && salla.config && typeof salla.config.get === 'function') {
+          var uid = salla.config.get('user.id');
+          var utype = (salla.config.get('user.type') || '').toString().toLowerCase();
+          if ((uid && String(uid) !== '0') || utype === 'user') {
+            isLoggedIn = true;
+          }
+        }
+
+        var authLink = document.querySelector(
+          'salla-user-menu a[href*="/orders"], salla-user-menu a[href*="/profile"], salla-user-menu a[href*="/wishlist"], salla-user-menu a[href*="accounts.salla.com"]'
+        );
+        if (!isLoggedIn && authLink) {
+          isLoggedIn = true;
+        }
+
+        if (isLoggedIn) {
+          if (clickVisibleMatch([
+            'header salla-user-menu button',
+            'salla-user-menu button',
+            'salla-user-menu [role="button"]',
+            'salla-user-menu .s-user-menu-trigger'
+          ])) {
+            scheduleSync(60);
+            return true;
+          }
+          if (authLink && authLink.href) {
+            window.location.href = authLink.href;
+            return true;
+          }
+          var lang = ((document.documentElement && document.documentElement.lang) || '').toLowerCase().indexOf('en') === 0 ? 'en' : 'ar';
+          window.location.href = '/' + lang + '/profile';
+          return true;
+        }
+
+        // Guest / logged-out: first click the visible header account/login button.
+        if (clickVisibleMatch([
+          'header salla-user-menu button',
+          'header [onclick*="login"]',
+          'header button:has(.sicon-user)',
+          'header button:has(.sicon-user-circle)',
+          'header .sicon-user',
+          'header .sicon-user-circle',
+          'header a[href*="login"]',
+          'header a[href*="accounts.salla.com"]',
+          'button[aria-label*="تسجيل"]',
+          'button[aria-label*="حساب"]',
+          'button[aria-label*="login" i]'
+        ])) {
+          scheduleSync(60);
+          return true;
+        }
+
+        // Fallback: invoke Salla's native JS login API directly.
+        if (window.salla && salla.event && typeof salla.event.dispatch === 'function') {
+          salla.event.dispatch('login::open');
+          scheduleSync(60);
+          return true;
+        }
+        if (window.salla && salla.auth && typeof salla.auth.open === 'function') {
+          salla.auth.open();
+          scheduleSync(60);
+          return true;
+        }
+        var modal = document.querySelector('salla-login-modal');
+        if (modal && typeof modal.open === 'function') {
+          modal.open();
+          scheduleSync(60);
+          return true;
+        }
+      } catch (e) {}
+      return false;
+    };
+
+    window._velinaForceSync = function() { runSync(true); };
+
+    /* 8. Lightweight debounced MutationObserver (70ms, never on scroll frames) */
     new MutationObserver(function(muts) {
-      for (var m = 0; m < muts.length; m++) {
-        var added = muts[m].addedNodes;
-        for (var a = 0; a < added.length; a++) {
-          if (isMoatmtWidget(added[a])) killMoatmtHost(added[a]);
-        }
-      }
-    }).observe(document.body, { childList: true });
-  }
-  function updateButtons() {
-    var p = (window.location.pathname || '').toLowerCase();
-    var inCart = p.indexOf('/cart') !== -1 || p.indexOf('/checkout') !== -1;
-    if (document.documentElement) {
-      document.documentElement.classList.toggle('velina-in-cart', inCart);
-    }
-    if (inCart) {
-      var btns = document.querySelectorAll(scrollTopSel);
-      for (var i = 0; i < btns.length; i++) {
-        btns[i].setAttribute('data-velina-hidden', '1');
-        hideNode(btns[i]);
-      }
-    } else {
-      var cs = document.getElementById('velina-cart-scroll-hide');
-      if (cs && cs.parentNode) cs.parentNode.removeChild(cs);
-      var hidden = document.querySelectorAll('[data-velina-hidden="1"]');
-      for (var h = 0; h < hidden.length; h++) restoreHiddenScrollBtn(hidden[h]);
-      var st = window._vSt && window._vSt.isConnected ? window._vSt : null;
-      if (!st) {
-        st = document.querySelector('button.scroll-top, #scroll-top, .btn-scroll-top, [class*="scroll-top"], .progress-wrap');
-        if (st) window._vSt = st;
-      }
-      if (st) {
-        st.style.setProperty('bottom', '88px', 'important');
-        st.style.setProperty('transform', 'scale(0.76)', 'important');
-        st.style.setProperty('transform-origin', 'bottom right', 'important');
-      }
-    }
-  }
-  var lastState = null, updateTimer = null;
-  function updateOverlay(forceSync) {
-    if (!forceSync && (window._vTouch || window._vScroll)) return;
-    injectSafeStyle(); watchBodyForMoatmt(); checkDrawer(); updateCartH(); liftCartSummary();
-    var isOpen = isAnyOverlayOpen(); updateButtons();
-    if (forceSync || isOpen !== lastState) {
-      lastState = isOpen;
-      if (window.flutter_inappwebview && window.flutter_inappwebview.callHandler) {
-        window.flutter_inappwebview.callHandler('onModalState', isOpen);
-      }
-    }
-  }
-  function scheduleUpdate(forceSync) {
-    if (!forceSync && (window._vTouch || window._vScroll)) return;
-    if (updateTimer) clearTimeout(updateTimer);
-    updateTimer = setTimeout(function() { updateOverlay(!!forceSync); }, 220);
-  }
-  function revealVisibleImages() {
-    try {
-      var vh = window.innerHeight || 800, margin = vh * 1.5;
-      var imgs = document.querySelectorAll('img[data-src], img[loading="lazy"], img.lazy, img.my-lazy');
-      for (var i = 0; i < imgs.length; i++) {
-        var img = imgs[i], r = img.getBoundingClientRect();
-        if (r.width === 0 && r.height === 0 && window.getComputedStyle(img).display === 'none') continue;
-        if (r.bottom < -margin || r.top > vh + margin) continue;
-        var ds = img.getAttribute('data-src');
-        if (ds && img.getAttribute('src') !== ds) {
-          img.setAttribute('src', ds);
-          img.removeAttribute('data-src');
-        }
-        var dss = img.getAttribute('data-srcset');
-        if (dss && img.getAttribute('srcset') !== dss) {
-          img.setAttribute('srcset', dss);
-        }
-        img.setAttribute('loading', 'eager');
-        img.setAttribute('decoding', 'sync');
-        if (img.classList) {
-          if (img.classList.contains('lazy')) img.classList.add('loaded');
-          if (img.classList.contains('my-lazy')) img.classList.add('my-loaded');
-        }
-        img.style.setProperty('opacity', '1', 'important');
-      }
-      var bgs = document.querySelectorAll('[data-bg]');
-      for (var b = 0; b < bgs.length; b++) {
-        var el = bgs[b], br = el.getBoundingClientRect();
-        if (br.bottom < -margin || br.top > vh + margin) continue;
-        var bg = el.getAttribute('data-bg');
-        if (bg) {
-          el.style.backgroundImage = 'url("' + bg + '")';
-          if (el.classList) el.classList.add('my-loaded');
-        }
-      }
-      if (window.MyLazyLoadInstance && typeof window.MyLazyLoadInstance.update === 'function') {
-        window.MyLazyLoadInstance.update();
-      }
-      if (window.lazyLoadGlobal && typeof window.lazyLoadGlobal.update === 'function') {
-        window.lazyLoadGlobal.update();
-      }
-      window.dispatchEvent(new Event('scroll'));
-      window.dispatchEvent(new Event('resize'));
-    } catch (e) {}
-  }
-  function fixHeroTypography() {
-    try {
-      var vw = window.innerWidth || document.documentElement.clientWidth || 0;
-      if (vw <= 0 || vw > 768) return;
-      var sel = 'section h1, section h2, [class*="slider"] h1, [class*="slider"] h2, [class*="banner"] h1, [class*="banner"] h2, .s-slider-block__title, .s-block--hero-slider h1, .s-block--hero-slider h2, .s-block-fullscreen-banners h1, .s-block-fullscreen-banners h2, .floating_text h1, .floating_text h2';
-      var nodes = document.querySelectorAll(sel);
-      for (var i = 0; i < nodes.length; i++) {
-        var el = nodes[i];
-        var txt = (el.textContent || '').trim();
-        var rect = el.getBoundingClientRect();
-        var overflows = el.scrollWidth > vw || rect.width > vw || rect.left < 0 || rect.right > vw;
-        var isHeroTitle = txt.indexOf('قطع استثنائية') !== -1 || txt.indexOf('لإطلالة لا تُنسى') !== -1;
-        if (overflows || isHeroTitle) {
-          el.style.setProperty('font-size', '20px', 'important');
-          el.style.setProperty('line-height', '1.35', 'important');
-          el.style.setProperty('max-width', '92vw', 'important');
-          el.style.setProperty('white-space', 'normal', 'important');
-          el.style.setProperty('overflow-wrap', 'break-word', 'important');
-          el.style.setProperty('box-sizing', 'border-box', 'important');
-        }
-      }
-    } catch (e) {}
-  }
-  window._velinaRevealImages = revealVisibleImages;
-  window._velinaForceSync = function(force) { updateOverlay(force !== false); };
-  if (!window._velinaWatcher) {
-    window._velinaWatcher = true;
-    watchBodyForMoatmt();
-    hideFloatingWhatsApp();
-    window.addEventListener('touchstart', function() { window._vTouch = true; }, { passive: true });
-    window.addEventListener('touchend', function() {
-      window._vTouch = false;
-      if (window.location.pathname.indexOf('/cart') !== -1) scheduleUpdate(false);
-      if (lastState === true) setTimeout(function() { updateOverlay(true); }, 380);
-    }, { passive: true });
-    window.addEventListener('touchcancel', function() { window._vTouch = false; }, { passive: true });
-    window.addEventListener('scroll', function() {
-      window._vScroll = true;
-      clearTimeout(window._vScrollTimer);
-      window._vScrollTimer = setTimeout(function() {
-        window._vScroll = false;
-        if (window.location.pathname.indexOf('/cart') !== -1) scheduleUpdate(false);
-        if (lastState === true) updateOverlay(true);
-      }, 150);
-    }, { passive: true });
-    document.addEventListener('DOMContentLoaded', function() { hideFloatingWhatsApp(); fixHeroTypography(); updateOverlay(true); });
-    window.addEventListener('load', function() { hideFloatingWhatsApp(); fixHeroTypography(); updateOverlay(true); });
-    window.addEventListener('pageshow', function() { fixHeroTypography(); revealVisibleImages(); });
-    setTimeout(hideFloatingWhatsApp, 1000);
-    setTimeout(hideFloatingWhatsApp, 3000);
-    document.addEventListener('click', function(e) {
-      var t = e.target; if (t && t.closest && (t.closest('.swiper') || t.closest('salla-slider') || t.closest('[class*="slider"]'))) return;
-      setTimeout(function() { updateOverlay(false); }, 40);
-      setTimeout(function() { updateOverlay(true); }, 350);
-      setTimeout(function() { updateOverlay(true); }, 650);
-    }, { passive: true });
-    new MutationObserver(function(muts) {
-      if (window._vTouch || window._vScroll) return;
       for (var i = 0; i < muts.length; i++) {
-        var n = muts[i].target, el = n && n.nodeType === 1 ? n : (n ? n.parentElement : null);
-        if (el && el.closest && el.closest('.swiper, salla-slider, [class*="slider"], [class*="carousel"], form, .product-form, salla-add-product-button, salla-quick-buy, .sticky-product-bar')) continue;
-        scheduleUpdate(false); break;
+        var target = muts[i].target;
+        var el = target && target.nodeType === 1 ? target : (target ? target.parentElement : null);
+        if (el && el.closest && el.closest('.swiper, salla-slider, [class*="slider"], [class*="carousel"]')) {
+          continue;
+        }
+        scheduleSync(70);
+        break;
       }
-    }).observe(document.documentElement, { attributeFilter: ['class', 'open', 'is-open', 'aria-hidden'], attributes: true, childList: true, subtree: true });
-  }
-  fixHeroTypography();
-  updateOverlay(true);
-  } catch(e) {}
+    }).observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class', 'open', 'is-open', 'aria-hidden', 'aria-expanded', 'lang', 'dir'],
+      childList: true,
+      subtree: true
+    });
+
+    // Re-sync cleanly on bfcache pageshow without registering any unload listener.
+    window.addEventListener('pageshow', function() {
+      scheduleSync(60);
+    }, { passive: true });
+
+    initPrefetching();
+    runSync(true);
+    setTimeout(function() { runSync(false); }, 600);
+    setTimeout(hideFloatingClutter, 1800);
+  } catch (e) {}
 })();
 ''';
 }

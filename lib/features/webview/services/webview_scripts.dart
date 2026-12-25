@@ -2,93 +2,35 @@ import 'dart:collection';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'dom_cleaner_script.dart';
 
-/// Pre-injection scripts and DOM triggers for seamless Salla store integration.
+/// UserScript bundle and storefront action triggers for Velina WebView.
 class WebviewScripts {
   const WebviewScripts._();
 
-  static String get safeScript => DomCleanerScript.script;
-
-  static const String earlyHideCss =
-      '#mobile-nav, .mobile-nav-inner, .mobile-nav-outer, .s-bottom-nav, salla-bottom-nav, salla-chat-widget, .salla-chat-widget, #wa-widget-send-button, [id*="moatmt"], [class*="moatmt"], [id*="widget-host"], [class*="widget-host"], moatmt-widget-host, #moatmt_chat_widget, #moatmt-widget-send-button, .moatmt-chat-box { display: none !important; height: 0 !important; width: 0 !important; visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; }';
-
-  static const String earlyCartScrollHideCss =
-      'button.scroll-top, #scroll-top, .scroll-top, .btn-scroll-top, [id*="scroll-top"], [class*="scroll-top"], [id*="scroll-to-top"], [class*="scroll-to-top"], #back-to-top, .back-to-top, [id*="back-to-top"], [class*="back-to-top"], [data-back-to-top], .progress-wrap, [class*="progress-wrap"], button[aria-label*="top"], a[aria-label*="top"], button[aria-label*="أعلى"], a[aria-label*="أعلى"] { display: none !important; height: 0 !important; width: 0 !important; visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; }';
-
-  static const String earlyHideScript =
-      '''
-(function() {
-  try {
-    var doc = document.documentElement || document.head;
-    if (doc && !document.getElementById('velina-early-hide')) {
-      var s = document.createElement('style');
-      s.id = 'velina-early-hide';
-      s.textContent = '$earlyHideCss';
-      doc.appendChild(s);
-    }
-    var p = (window.location.pathname || '').toLowerCase();
-    var inCart = p.indexOf('/cart') !== -1 || p.indexOf('/checkout') !== -1;
-    if (inCart && doc) {
-      if (document.documentElement) document.documentElement.classList.add('velina-in-cart');
-      if (!document.getElementById('velina-cart-scroll-hide')) {
-        var cs = document.createElement('style');
-        cs.id = 'velina-cart-scroll-hide';
-        cs.textContent = '$earlyCartScrollHideCss';
-        doc.appendChild(cs);
-      }
-    }
-  } catch (e) {}
-})();
-''';
-
+  /// Main-frame-only document-start and document-end user scripts.
   static final UnmodifiableListView<UserScript> initialUserScripts =
       UnmodifiableListView<UserScript>([
         UserScript(
-          source: earlyHideScript,
+          source: DomCleanerScript.startScript,
           injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
-          forMainFrameOnly: false,
+          forMainFrameOnly: true,
         ),
         UserScript(
-          source: DomCleanerScript.script,
+          source: DomCleanerScript.endScript,
           injectionTime: UserScriptInjectionTime.AT_DOCUMENT_END,
           forMainFrameOnly: true,
         ),
       ]);
 
-  static const String loginTriggerJs = '''
-(function() {
-  try {
-    if (window.salla && salla.event && typeof salla.event.dispatch === 'function') {
-      salla.event.dispatch('login::open');
-    } else {
-      var m = document.querySelector('salla-login-modal');
-      if (m && typeof m.open === 'function') {
-        m.open();
-      } else {
-        var btn = document.querySelector('[onclick*="login"], [data-modal="login"], button[aria-label*="دخول"], a[href*="/login"], salla-user-menu button');
-        if (btn) btn.click();
-      }
-    }
-    setTimeout(function() { if (window._velinaForceSync) window._velinaForceSync(true); }, 450);
-  } catch (e) {}
-})();
-''';
+  /// Invokes Salla's native categories drawer via `window.__velinaOpenCategories()`.
+  static const String openCategoriesJs =
+      '(function(){ try { return typeof window.__velinaOpenCategories === "function" ? window.__velinaOpenCategories() : false; } catch(e){ return false; } })();';
 
-  static const String searchTriggerJs = '''
-(function() {
-  try {
-    if (window.salla && salla.event && typeof salla.event.dispatch === 'function') {
-      salla.event.dispatch('search::open');
-    } else {
-      var s = document.querySelector('salla-search');
-      if (s && typeof s.open === 'function') {
-        s.open();
-      } else {
-        var btn = document.querySelector('.header-btn--search, .mob-srch button, .mob-srch a, [data-salla-search]');
-        if (btn) btn.click();
-      }
-    }
-    setTimeout(function() { if (window._velinaForceSync) window._velinaForceSync(true); }, 450);
-  } catch (e) {}
-})();
-''';
+  /// Dismisses Salla's mobile drawer via `window.__velinaCloseDrawer()`.
+  static const String closeDrawerJs =
+      '(function(){ try { return typeof window.__velinaCloseDrawer === "function" ? window.__velinaCloseDrawer() : false; } catch(e){ return false; } })();';
+
+  /// Opens Salla's native account menu or login modal via
+  /// `window.__velinaOpenAccount()`. Returns `true` when handled in-page.
+  static const String openAccountJs =
+      '(function(){ try { return typeof window.__velinaOpenAccount === "function" ? window.__velinaOpenAccount() : false; } catch(e){ return false; } })();';
 }

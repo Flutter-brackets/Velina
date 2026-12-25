@@ -1,16 +1,18 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/services/notification_service.dart';
+import '../../core/theme/app_theme.dart';
 import 'cubit/webview_cubit.dart';
 import 'cubit/webview_state.dart';
+import 'services/webview_offline_delegate.dart';
+import 'services/webview_scripts.dart';
 import 'services/webview_settings.dart';
 import 'widgets/custom_bottom_nav.dart';
-import 'widgets/luxury_page_loader.dart';
-import 'widgets/offline_screen.dart';
-import 'widgets/webview_progress_bar.dart';
+import 'widgets/webview_status_overlay.dart';
 import 'widgets/webview_viewport.dart';
 
 class MainWebViewScreen extends StatelessWidget {
@@ -30,16 +32,21 @@ class _MainWebViewContent extends StatefulWidget {
 
 class _MainWebViewContentState extends State<_MainWebViewContent> {
   InAppWebViewController? _c;
+  late final WebviewOfflineDelegate _offlineDelegate;
 
   @override
   void initState() {
     super.initState();
+    _offlineDelegate = WebviewOfflineDelegate(
+      cubit: context.read<WebViewCubit>(),
+    )..start();
     NotificationService.pendingUrl.addListener(_onPendingUrl);
   }
 
   @override
   void dispose() {
     NotificationService.pendingUrl.removeListener(_onPendingUrl);
+    unawaited(_offlineDelegate.dispose());
     super.dispose();
   }
 
@@ -58,7 +65,7 @@ class _MainWebViewContentState extends State<_MainWebViewContent> {
 
   Future<void> _refreshCanGoBack() async {
     if (!mounted) return;
-    await VelinaWebViewSettings.syncCanGoBack(
+    await WebviewSettings.syncCanGoBack(
       _c,
       context.read<WebViewCubit>().updateCanGoBack,
     );
@@ -67,7 +74,6 @@ class _MainWebViewContentState extends State<_MainWebViewContent> {
   Future<void> _goBack() async {
     if (_c == null) return;
     if (await _c!.canGoBack()) {
-      if (mounted) context.read<WebViewCubit>().markBackNavigation();
       await _c!.goBack();
     }
     await _refreshCanGoBack();
@@ -75,8 +81,12 @@ class _MainWebViewContentState extends State<_MainWebViewContent> {
 
   Future<void> _handleBack(bool didPop, dynamic _) async {
     if (didPop) return;
+    final cubit = context.read<WebViewCubit>();
+    if (cubit.state.isDrawerOpen && _c != null) {
+      await _c!.evaluateJavascript(source: WebviewScripts.closeDrawerJs);
+      return;
+    }
     if (await _c?.canGoBack() ?? false) {
-      if (mounted) context.read<WebViewCubit>().markBackNavigation();
       await _c?.goBack();
       await _refreshCanGoBack();
     } else {
@@ -87,93 +97,90 @@ class _MainWebViewContentState extends State<_MainWebViewContent> {
   @override
   Widget build(BuildContext context) {
     final cubit = context.read<WebViewCubit>();
-    final isKeyboard = MediaQuery.of(context).viewInsets.bottom > 0;
+    final isTablet = cubit.isTablet;
 
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: _handleBack,
-      child: Scaffold(
-        backgroundColor: AppColors.creamBackground,
-        extendBody: true,
-        body: SafeArea(
-          bottom: false,
-          child: Stack(
-            children: [
-              RepaintBoundary(
-                child: WebViewViewport(
-                  key: const ValueKey('velina_stable_vp'),
-                  cubit: cubit,
-                  onCreated: (c) {
-                    _c = c;
-                    _onPendingUrl();
-                  },
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: AppTheme.systemUiOverlayStyle,
+      child: PopScope(
+        canPop: false,
+        onPopInvokedWithResult: _handleBack,
+        child: Scaffold(
+          backgroundColor: AppColors.creamBackground,
+          extendBody: true,
+          body: SafeArea(
+            bottom: false,
+            child: Stack(
+              children: [
+                RepaintBoundary(
+                  child: WebViewViewport(
+                    key: const ValueKey('velina_stable_vp'),
+                    cubit: cubit,
+                    offlineDelegate: _offlineDelegate,
+                    isTablet: isTablet,
+                    onCreated: (c) {
+                      _c = c;
+                      _offlineDelegate.attachController(c, isTablet: isTablet);
+                      _onPendingUrl();
+                    },
+                  ),
                 ),
-              ),
-              const WebviewProgressBar(),
-              BlocBuilder<WebViewCubit, WebViewState>(
-                buildWhen: (p, c) =>
-                    p.showInitialLoader != c.showInitialLoader ||
-                    p.hasCompletedInitialLoad != c.hasCompletedInitialLoad,
-                builder: (_, s) => LuxuryPageLoader(
-                  isLoading: !s.hasCompletedInitialLoad && s.showInitialLoader,
-                  progress: s.progress,
+                WebviewStatusOverlay(
+                  onRetry: () => unawaited(_offlineDelegate.retry()),
                 ),
-              ),
-              BlocBuilder<WebViewCubit, WebViewState>(
-                buildWhen: (p, c) => p.isOffline != c.isOffline,
-                builder: (_, s) => s.isOffline
-                    ? OfflineScreen(onRetry: () => _c?.reload())
-                    : const SizedBox.shrink(),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-        bottomNavigationBar: BlocBuilder<WebViewCubit, WebViewState>(
-          buildWhen: (p, c) =>
-              p.isDrawerOpen != c.isDrawerOpen ||
-              p.isNavBarVisible != c.isNavBarVisible ||
-              p.currentTab != c.currentTab ||
-              p.isModalOpen != c.isModalOpen ||
-              p.cartCount != c.cartCount ||
-              p.isArabic != c.isArabic ||
-              p.canGoBack != c.canGoBack,
-          builder: (_, s) {
-            final hide =
-                isKeyboard ||
-                s.isModalOpen ||
-                s.isDrawerOpen ||
-                !s.isNavBarVisible;
-            return RepaintBoundary(
-              child: AnimatedSlide(
-                offset: hide ? const Offset(0, 1.5) : Offset.zero,
-                duration: const Duration(milliseconds: 250),
-                curve: Curves.easeInOut,
-                child: AnimatedOpacity(
-                  opacity: hide ? 0.0 : 1.0,
-                  duration: const Duration(milliseconds: 200),
-                  child: IgnorePointer(
-                    ignoring: hide,
-                    child: CustomBottomNav(
-                      selectedIndex: s.currentTab,
-                      onTabSelected: (i) async {
-                        cubit.selectTab(i);
-                        await VelinaWebViewSettings.handleTabAction(
-                          _c,
-                          i,
-                          isArabic: s.isArabic,
-                        );
-                        await _refreshCanGoBack();
-                      },
-                      isArabic: s.isArabic,
-                      cartCount: s.cartCount,
-                      showBack: s.canGoBack,
-                      onBack: _goBack,
+          bottomNavigationBar: BlocBuilder<WebViewCubit, WebViewState>(
+            buildWhen: (p, c) =>
+                p.isDrawerOpen != c.isDrawerOpen ||
+                p.isNavBarVisible != c.isNavBarVisible ||
+                p.hideBottomNavForPage != c.hideBottomNavForPage ||
+                p.currentTab != c.currentTab ||
+                p.isModalOpen != c.isModalOpen ||
+                p.cartCount != c.cartCount ||
+                p.barLanguage != c.barLanguage ||
+                p.canGoBack != c.canGoBack,
+            builder: (navContext, s) {
+              final isKeyboard =
+                  MediaQuery.viewInsetsOf(navContext).bottom > 0;
+              final hide =
+                  isKeyboard ||
+                  s.hideBottomNavForPage ||
+                  s.isModalOpen ||
+                  s.isDrawerOpen ||
+                  !s.isNavBarVisible;
+              return RepaintBoundary(
+                child: AnimatedSlide(
+                  offset: hide ? const Offset(0, 1.5) : Offset.zero,
+                  duration: const Duration(milliseconds: 250),
+                  curve: Curves.easeInOut,
+                  child: AnimatedOpacity(
+                    opacity: hide ? 0.0 : 1.0,
+                    duration: const Duration(milliseconds: 200),
+                    child: IgnorePointer(
+                      ignoring: hide,
+                      child: CustomBottomNav(
+                        selectedIndex: s.currentTab,
+                        onTabSelected: (i) async {
+                          cubit.selectTab(i);
+                          await WebviewSettings.handleTabAction(
+                            _c,
+                            i,
+                            barLanguage: s.barLanguage,
+                          );
+                          await _refreshCanGoBack();
+                        },
+                        barLanguage: s.barLanguage,
+                        cartCount: s.cartCount,
+                        showBack: s.canGoBack,
+                        onBack: _goBack,
+                      ),
                     ),
                   ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
       ),
     );

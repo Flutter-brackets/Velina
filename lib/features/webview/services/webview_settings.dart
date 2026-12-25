@@ -1,24 +1,223 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import '../../../core/constants/app_urls.dart';
 import 'webview_scripts.dart';
 
-/// Preconfigured high-performance settings and tab endpoints for Salla WebView.
-class VelinaWebViewSettings {
-  const VelinaWebViewSettings._();
+/// Core WebView engine configuration, dynamic caching, OAuth UA hygiene,
+/// iOS crash protection, and storefront navigation helpers for VELINA.
+class WebviewSettings {
+  const WebviewSettings._();
+
+  /// Clean Android Chrome mobile UA (no `; wv)` token, no custom app token).
+  static const String androidPhoneUserAgent =
+      'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 '
+      '(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+
+  /// Clean Android Chrome tablet UA (no `; wv)` token, no custom app token).
+  static const String androidTabletUserAgent =
+      'Mozilla/5.0 (Linux; Android 14; Pixel Tablet) AppleWebKit/537.36 '
+      '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+  /// Clean iOS Mobile Safari UA (no custom app token).
+  static const String iosPhoneUserAgent =
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) '
+      'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 '
+      'Mobile/15E148 Safari/604.1';
+
+  /// Clean iPad Safari UA (no custom app token).
+  static const String iosTabletUserAgent =
+      'Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) '
+      'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 '
+      'Mobile/15E148 Safari/604.1';
+
+  /// Resolves a clean browser user-agent appropriate for the current platform
+  /// and device form factor so Google OAuth from `accounts.salla.com` never
+  /// fails with `403 disallowed_useragent`.
+  static String resolveUserAgent({
+    bool isTablet = false,
+    TargetPlatform? platform,
+  }) {
+    final target = platform ?? defaultTargetPlatform;
+    if (target == TargetPlatform.iOS) {
+      return isTablet ? iosTabletUserAgent : iosPhoneUserAgent;
+    }
+    return isTablet ? androidTabletUserAgent : androidPhoneUserAgent;
+  }
+
+  /// Builds hardened high-performance [InAppWebViewSettings] for the main
+  /// storefront and pre-warmer WebViews.
+  static InAppWebViewSettings build({
+    CacheMode cacheMode = CacheMode.LOAD_DEFAULT,
+    bool isTablet = false,
+    TargetPlatform? platform,
+  }) {
+    return InAppWebViewSettings(
+      // Clean browser identity & OAuth compatibility
+      userAgent: resolveUserAgent(isTablet: isTablet, platform: platform),
+      requestedWithHeaderOriginAllowList: const <String>{},
+
+      // Dynamic caching (default online: LOAD_DEFAULT)
+      cacheMode: cacheMode,
+      cacheEnabled: true,
+      domStorageEnabled: true,
+      databaseEnabled: true,
+      incognito: false,
+
+      // Common core capabilities
+      supportZoom: false,
+      javaScriptEnabled: true,
+      javaScriptCanOpenWindowsAutomatically: true,
+      supportMultipleWindows: true,
+      thirdPartyCookiesEnabled: true,
+      useShouldOverrideUrlLoading: true,
+      mediaPlaybackRequiresUserGesture: false,
+      verticalScrollBarEnabled: false,
+      horizontalScrollBarEnabled: false,
+      transparentBackground: false,
+      isInspectable: kDebugMode,
+
+      // Android performance, security & crash resilience
+      useHybridComposition: true,
+      useOnRenderProcessGone: true,
+      hardwareAcceleration: true,
+      offscreenPreRaster: true,
+      useWideViewPort: true,
+      loadWithOverviewMode: true,
+      mixedContentMode: MixedContentMode.MIXED_CONTENT_NEVER_ALLOW,
+      allowFileAccess: false,
+      allowContentAccess: false,
+      safeBrowsingEnabled: true,
+      useShouldInterceptRequest: false,
+      rendererPriorityPolicy: RendererPriorityPolicy(
+        rendererRequestedPriority: RendererPriority.RENDERER_PRIORITY_IMPORTANT,
+        waivedWhenNotVisible: false,
+      ),
+
+      // iOS stability & product-page long-press crash fix
+      allowsInlineMediaPlayback: true,
+      allowsBackForwardNavigationGestures: true,
+      allowsLinkPreview: false,
+      isFraudulentWebsiteWarningEnabled: true,
+      sharedCookiesEnabled: true,
+      limitsNavigationsToAppBoundDomains: false,
+      decelerationRate: ScrollViewDecelerationRate.NORMAL,
+    );
+  }
+
+  /// Online default WebView settings (`CacheMode.LOAD_DEFAULT`).
+  static InAppWebViewSettings get defaultSettings => build();
+
+  /// Offline fallback WebView settings (`CacheMode.LOAD_CACHE_ELSE_NETWORK`).
+  static InAppWebViewSettings get offlineSettings =>
+      build(cacheMode: CacheMode.LOAD_CACHE_ELSE_NETWORK);
+
+  static const MethodChannel _cookieChannel = MethodChannel(
+    'com.velinaboutiquesa.app/cookies',
+  );
+
+  /// Settings for modal OAuth / auth popup child WebViews (`windowId`).
+  ///
+  /// Explicitly disables `useShouldOverrideUrlLoading` so Android's
+  /// `InAppWebViewClient` never cancels genuine OAuth redirects / POST
+  /// callbacks or severs `window.opener` by re-issuing synthetic `loadUrl` GETs.
+  static InAppWebViewSettings buildPopupSettings({
+    bool isTablet = false,
+    TargetPlatform? platform,
+  }) {
+    final settings = build(
+      cacheMode: CacheMode.LOAD_DEFAULT,
+      isTablet: isTablet,
+      platform: platform,
+    );
+    settings.useShouldOverrideUrlLoading = false;
+    return settings;
+  }
+
+  /// Flushes Android's native `CookieManager` to disk so cross-site auth
+  /// cookies written during OAuth popup callbacks (`accounts.salla.com` /
+  /// `velinaboutiquesa.com`) are immediately persisted and visible to the
+  /// parent WebView. Safe no-op on iOS and in tests.
+  static Future<void> flushCookies({TargetPlatform? platform}) async {
+    final target = platform ?? defaultTargetPlatform;
+    if (target != TargetPlatform.android) return;
+    try {
+      await _cookieChannel
+          .invokeMethod<bool>('flush')
+          .timeout(const Duration(milliseconds: 500));
+    } catch (_) {}
+  }
+
+  /// Dynamically toggles Android [CacheMode] between `LOAD_DEFAULT` (online)
+  /// and `LOAD_CACHE_ELSE_NETWORK` (offline) on an active controller.
+  static Future<void> applyCacheMode(
+    InAppWebViewController? controller, {
+    required bool isOffline,
+    bool isTablet = false,
+    TargetPlatform? platform,
+  }) async {
+    if (controller == null) return;
+    final target = platform ?? defaultTargetPlatform;
+    if (target != TargetPlatform.android) return;
+
+    final desiredMode = isOffline
+        ? CacheMode.LOAD_CACHE_ELSE_NETWORK
+        : CacheMode.LOAD_DEFAULT;
+
+    try {
+      final current = await controller.getSettings();
+      if (current != null) {
+        if (current.cacheMode == desiredMode) return;
+        current.cacheMode = desiredMode;
+        await controller.setSettings(settings: current);
+      } else {
+        await controller.setSettings(
+          settings: build(
+            cacheMode: desiredMode,
+            isTablet: isTablet,
+            platform: target,
+          ),
+        );
+      }
+    } catch (_) {}
+  }
+
+  static String normalizeLanguage(String? lang) =>
+      lang?.trim().toLowerCase() == 'en' ? 'en' : 'ar';
+
+  static String homeUrlForLanguage(String barLanguage) =>
+      'https://${AppUrls.storeHost}/${normalizeLanguage(barLanguage)}';
+
+  static String categoriesUrlForLanguage(String barLanguage) =>
+      'https://${AppUrls.storeHost}/${normalizeLanguage(barLanguage)}/categories';
+
+  static String cartUrlForLanguage(String barLanguage) =>
+      'https://${AppUrls.storeHost}/${normalizeLanguage(barLanguage)}/cart';
+
+  static String accountProfileUrlForLanguage(String barLanguage) =>
+      'https://${AppUrls.storeHost}/${normalizeLanguage(barLanguage)}/profile';
+
+  static String loginUrlForLanguage(String barLanguage) =>
+      'https://${AppUrls.storeHost}/${normalizeLanguage(barLanguage)}/login';
 
   static bool isMainTabUrl(WebUri? uri) {
     if (uri == null) return true;
     final host = uri.host.toLowerCase();
     final path = uri.path.toLowerCase().replaceAll(RegExp(r'/+$'), '');
     if (host.contains('accounts.salla.com')) return true;
-    if (!host.contains('velinaboutiquesa.com')) return false;
+    if (!AppUrls.isStoreHost(host)) return false;
     final stripped = path.replaceFirst(RegExp(r'^/(ar|en)(?=/|$)'), '');
     if (stripped.isEmpty && uri.query.isEmpty) return true;
+    if (stripped == '/categories' || stripped == '/offers') return true;
     if (stripped == '/cart') return true;
     if (stripped == '/login' ||
         stripped.startsWith('/login/') ||
-        stripped == '/customer' ||
-        stripped.startsWith('/customer/')) {
+        stripped == '/profile' ||
+        stripped.startsWith('/profile/') ||
+        stripped == '/orders' ||
+        stripped.startsWith('/orders/') ||
+        stripped == '/wishlist' ||
+        stripped.startsWith('/wishlist/')) {
       return true;
     }
     if (stripped == '/search' || stripped.startsWith('/search/')) return true;
@@ -38,196 +237,99 @@ class VelinaWebViewSettings {
     } catch (_) {}
   }
 
-  static Future<double?> readScrollY(InAppWebViewController? controller) async {
-    if (controller == null) return null;
-    try {
-      final res = await controller.evaluateJavascript(
-        source: 'window.scrollY || window.pageYOffset || document.documentElement.scrollTop || 0',
-      );
-      if (res is num) return res.toDouble();
-      return double.tryParse(res?.toString() ?? '');
-    } catch (_) {
-      return null;
-    }
-  }
-
-  static Future<void> restoreScrollY(
-    InAppWebViewController? controller,
-    double scrollY,
-  ) async {
-    if (controller == null || scrollY <= 0) return;
-    final y = scrollY.round();
-    try {
-      await controller.evaluateJavascript(
-        source: '''
-(function(y) {
-  try {
-    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
-    window.scrollTo(0, y);
-    if (window._velinaRevealImages) window._velinaRevealImages();
-    var tries = 0;
-    function retry() {
-      if (window._vTouch || tries >= 6) return;
-      tries++;
-      if (Math.abs((window.scrollY || 0) - y) > 12) {
-        window.scrollTo(0, y);
-        if (window._velinaRevealImages) window._velinaRevealImages();
-        setTimeout(retry, 120);
-      }
-    }
-    setTimeout(retry, 80);
-  } catch (e) {}
-})($y);
-''',
-      );
-    } catch (_) {}
-  }
-
-  static Future<void> revealVisibleImages(
-    InAppWebViewController? controller,
-  ) async {
-    if (controller == null) return;
-    try {
-      await controller.evaluateJavascript(
-        source: '''
-(function() {
-  try {
-    if (window._velinaRevealImages) {
-      window._velinaRevealImages();
-      return;
-    }
-    var vh = window.innerHeight || 800, margin = vh * 1.5;
-    var imgs = document.querySelectorAll('img[data-src], img[loading="lazy"], img.lazy, img.my-lazy');
-    for (var i = 0; i < imgs.length; i++) {
-      var img = imgs[i], r = img.getBoundingClientRect();
-      if (r.width === 0 && r.height === 0 && window.getComputedStyle(img).display === 'none') continue;
-      if (r.bottom < -margin || r.top > vh + margin) continue;
-      var ds = img.getAttribute('data-src');
-      if (ds && img.getAttribute('src') !== ds) {
-        img.setAttribute('src', ds);
-        img.removeAttribute('data-src');
-      }
-      img.setAttribute('loading', 'eager');
-      img.setAttribute('decoding', 'sync');
-      if (img.classList) {
-        if (img.classList.contains('lazy')) img.classList.add('loaded');
-        if (img.classList.contains('my-lazy')) img.classList.add('my-loaded');
-      }
-      img.style.setProperty('opacity', '1', 'important');
-    }
-    window.dispatchEvent(new Event('scroll'));
-    window.dispatchEvent(new Event('resize'));
-  } catch (e) {}
-})();
-''',
-      );
-    } catch (_) {}
-  }
-
-  static final InAppWebViewSettings settings = InAppWebViewSettings(
-    javaScriptEnabled: true,
-    cacheEnabled: true,
-    incognito: false,
-    cacheMode: CacheMode.LOAD_CACHE_ELSE_NETWORK,
-    domStorageEnabled: true,
-    databaseEnabled: true,
-    sharedCookiesEnabled: true,
-    thirdPartyCookiesEnabled: true,
-    hardwareAcceleration: true,
-    offscreenPreRaster: false,
-    rendererPriorityPolicy: RendererPriorityPolicy(
-      rendererRequestedPriority: RendererPriority.RENDERER_PRIORITY_IMPORTANT,
-      waivedWhenNotVisible: false,
-    ),
-    decelerationRate: ScrollViewDecelerationRate.NORMAL,
-    allowsBackForwardNavigationGestures: true,
-    disableHorizontalScroll: false,
-    disableVerticalScroll: false,
-    allowsInlineMediaPlayback: true,
-    transparentBackground: false,
-    supportZoom: false,
-    javaScriptCanOpenWindowsAutomatically: true,
-    mixedContentMode: MixedContentMode.MIXED_CONTENT_ALWAYS_ALLOW,
-    isInspectable: kDebugMode,
-  );
-
   static Future<void> handleTabAction(
     InAppWebViewController? controller,
     int index, {
-    bool isArabic = true,
+    String barLanguage = 'ar',
   }) async {
     if (controller == null) return;
-    final lang = isArabic ? 'ar' : 'en';
-    if (index == 0) {
-      final target = 'https://velinaboutiquesa.com/$lang';
-      final cur =
-          (await controller.getUrl())?.toString().toLowerCase().replaceAll(
-            RegExp(r'/+$'),
-            '',
-          ) ??
-          '';
-      final tgt = target.toLowerCase().replaceAll(RegExp(r'/+$'), '');
-      if (cur == tgt ||
-          cur == 'https://velinaboutiquesa.com' ||
-          cur == 'https://velinaboutiquesa.com/$lang') {
-        await controller.evaluateJavascript(
-          source: "window.scrollTo({ top: 0, behavior: 'smooth' });",
-        );
-        return;
-      }
-      final history = await controller.getCopyBackForwardList();
-      final list = history?.list;
-      final currentIdx = history?.currentIndex;
-      if (list != null && currentIdx != null) {
-        for (int i = currentIdx - 1; i >= 0; i--) {
-          final u =
-              list[i].url?.toString().toLowerCase().replaceAll(
-                RegExp(r'/+$'),
-                '',
-              ) ??
-              '';
-          if (u == 'https://velinaboutiquesa.com' ||
-              u == 'https://velinaboutiquesa.com/$lang' ||
-              u == tgt) {
-            await controller.goBackOrForward(steps: i - currentIdx);
-            return;
-          }
-        }
-      }
-      await controller.loadUrl(
+    final lang = normalizeLanguage(barLanguage);
+
+    Future<void> loadStoreUrl(String url) {
+      return controller.loadUrl(
         urlRequest: URLRequest(
-          url: WebUri(target),
+          url: WebUri(url),
           cachePolicy: URLRequestCachePolicy.USE_PROTOCOL_CACHE_POLICY,
         ),
       );
-    } else if (index == 1) {
-      final cur = (await controller.getUrl())?.toString().toLowerCase() ?? '';
-      if (cur.contains('/cart')) {
+    }
+
+    WebUri? currentUri;
+    try {
+      currentUri = await controller.getUrl();
+    } catch (_) {}
+
+    final curHost = currentUri?.host.toLowerCase() ?? '';
+    final curPath =
+        currentUri?.path.toLowerCase().replaceAll(RegExp(r'/+$'), '') ?? '';
+    final curQuery = currentUri?.query ?? '';
+
+    if (index == 0) {
+      // Home: smooth-scroll if already at active-language home, else navigate cleanly.
+      final onHomeInLang =
+          AppUrls.isStoreHost(curHost) &&
+          curQuery.isEmpty &&
+          (curPath == '/$lang' || (lang == 'ar' && curPath.isEmpty));
+      if (onHomeInLang) {
         await controller.evaluateJavascript(
           source: "window.scrollTo({ top: 0, behavior: 'smooth' });",
         );
       } else {
-        await controller.loadUrl(
-          urlRequest: URLRequest(
-            url: WebUri('https://velinaboutiquesa.com/$lang/cart'),
-            cachePolicy: URLRequestCachePolicy.USE_PROTOCOL_CACHE_POLICY,
-          ),
+        await loadStoreUrl(homeUrlForLanguage(lang));
+      }
+    } else if (index == 1) {
+      // Categories: open native Salla drawer via helper, with safe URL fallback.
+      dynamic opened;
+      try {
+        opened = await controller.evaluateJavascript(
+          source: WebviewScripts.openCategoriesJs,
         );
+      } catch (_) {
+        opened = false;
+      }
+      final didOpenDrawer = opened == true || opened?.toString() == 'true';
+      if (!didOpenDrawer) {
+        await loadStoreUrl(categoriesUrlForLanguage(lang));
       }
     } else if (index == 2) {
-      await controller.evaluateJavascript(
-        source: WebviewScripts.loginTriggerJs,
-      );
+      // Cart: reliably navigate to /$lang/cart (never staying stuck on Home).
+      final onCartInLang =
+          AppUrls.isStoreHost(curHost) &&
+          (curPath == '/$lang/cart' || curPath == '/cart');
+      if (onCartInLang) {
+        await controller.evaluateJavascript(
+          source: "window.scrollTo({ top: 0, behavior: 'smooth' });",
+        );
+      } else {
+        await loadStoreUrl(cartUrlForLanguage(lang));
+      }
     } else if (index == 3) {
-      await controller.evaluateJavascript(
-        source: WebviewScripts.searchTriggerJs,
-      );
+      // Account: trigger Salla header login / login::open / salla-user-menu;
+      // only fall back to /$lang/profile if JS returned false (unhandled).
+      dynamic handled;
+      try {
+        handled = await controller.evaluateJavascript(
+          source: WebviewScripts.openAccountJs,
+        );
+      } catch (_) {
+        handled = false;
+      }
+      final wasHandled = handled == true || handled?.toString() == 'true';
+      if (!wasHandled) {
+        await loadStoreUrl(accountProfileUrlForLanguage(lang));
+      }
     }
   }
 
   static Future<void> syncStoreMeta(
     InAppWebViewController? controller,
-    void Function({int? cartCount, bool? isArabic}) onUpdate,
+    Future<void> Function({
+      int? cartCount,
+      String? htmlLang,
+      String? htmlDir,
+      WebUri? uri,
+    })
+    onUpdate,
   ) async {
     if (controller == null) return;
     try {
@@ -236,32 +338,19 @@ class VelinaWebViewSettings {
       final path = uri?.path.toLowerCase() ?? '';
       final isCheckoutOrExternal =
           path.contains('/checkout') ||
+          path.contains('/payment') ||
           host.contains('checkout') ||
-          (host.isNotEmpty && !host.contains('velinaboutiquesa.com'));
+          host.contains('payment') ||
+          (host.isNotEmpty && !AppUrls.isStoreHost(host));
       if (isCheckoutOrExternal) return;
 
-      bool? isAr;
-      if (path == '/en' || path.startsWith('/en/')) {
-        isAr = false;
-      } else if (path == '/ar' || path.startsWith('/ar/')) {
-        isAr = true;
-      } else {
-        final dir = (await controller.evaluateJavascript(
-          source: '(document.documentElement.dir || "").toLowerCase()',
-        ))?.toString().trim();
-        if (dir == 'rtl') {
-          isAr = true;
-        } else if (dir == 'ltr') {
-          isAr = false;
-        } else {
-          final lang = (await controller.evaluateJavascript(
-            source: '(document.documentElement.lang || "").toLowerCase()',
-          ))?.toString().trim();
-          if (lang != null && lang.isNotEmpty) {
-            isAr = !lang.startsWith('en');
-          }
-        }
-      }
+      final htmlLang = (await controller.evaluateJavascript(
+        source: '(document.documentElement.lang || "").toLowerCase()',
+      ))?.toString().trim();
+
+      final htmlDir = (await controller.evaluateJavascript(
+        source: '(document.documentElement.dir || "").toLowerCase()',
+      ))?.toString().trim();
 
       final cartRes = await controller.evaluateJavascript(
         source:
@@ -269,7 +358,12 @@ class VelinaWebViewSettings {
       );
       final digits =
           cartRes?.toString().replaceAll(RegExp(r'[^0-9]'), '') ?? '0';
-      onUpdate(cartCount: int.tryParse(digits) ?? 0, isArabic: isAr);
+      await onUpdate(
+        cartCount: int.tryParse(digits) ?? 0,
+        htmlLang: htmlLang,
+        htmlDir: htmlDir,
+        uri: uri,
+      );
     } catch (_) {}
   }
 }

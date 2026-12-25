@@ -1,156 +1,335 @@
 import 'dart:async';
-import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/constants/app_strings.dart';
+import '../../../core/constants/app_urls.dart';
+import '../../../core/responsive/breakpoints.dart';
+import '../services/connectivity_guard.dart';
 import '../services/webview_settings.dart';
 import 'webview_state.dart';
 
-/// Cubit managing state, navigation, modal sync, and auto-hide for Velina WebView.
+/// Cubit managing state, navigation, modal sync, confirmed language sync,
+/// page-aware bottom-nav visibility, and error/offline state for Velina WebView.
 class WebViewCubit extends Cubit<WebViewState> {
-  StreamSubscription<List<ConnectivityResult>>? _connSub;
+  final ReachabilityProbeFn _reachabilityProbe;
+
+  /// Form-factor flag (`shortestSide >= 600`) resolved once without subscribing
+  /// the WebView tree to [MediaQuery] updates.
+  final bool isTablet;
+
   Timer? _safetyTimer;
   WebUri? _lastKnownUri;
   int _lastScrollY = 0;
-  double _currentScrollY = 0.0;
-  bool _pendingBackRestore = false;
-  final List<({String url, double scrollY})> _scrollHistory = [];
 
-  WebViewCubit() : super(const WebViewState()) {
-    _connSub = Connectivity().onConnectivityChanged.listen((res) {
-      final off = res.isEmpty || res.every((r) => r == ConnectivityResult.none);
-      if (off != state.isOffline) emit(state.copyWith(isOffline: off));
-    });
+  static final Set<WebResourceErrorType> _ignoredErrorTypes = {
+    WebResourceErrorType.CANCELLED,
+    WebResourceErrorType.USER_CANCELLED_AUTHENTICATION,
+    WebResourceErrorType.UNSUPPORTED_SCHEME,
+  };
+
+  WebViewCubit({
+    ReachabilityProbeFn? reachabilityProbe,
+    bool? isTablet,
+  }) : _reachabilityProbe =
+           reachabilityProbe ?? ConnectivityGuard.defaultReachabilityProbe,
+       isTablet = isTablet ?? Breakpoints.isTabletFromPlatform(),
+       super(const WebViewState()) {
     _armColdStartSafetyTimer();
+    unawaited(loadPersistedLanguage());
   }
 
   WebUri? get lastKnownUri => _lastKnownUri;
-  double get currentScrollY => _currentScrollY;
 
-  static String? normalizeUrl(WebUri? uri) {
-    if (uri == null) return null;
+  /// Maps a storefront URI to the corresponding 4-tab index:
+  /// `0` Home, `1` Categories, `2` Cart, `3` Account.
+  static int tabIndexForUri(WebUri? uri) {
+    if (uri == null) return 0;
     final host = uri.host.toLowerCase();
-    if (host.isEmpty) return null;
-    final scheme = uri.scheme.isEmpty ? 'https' : uri.scheme.toLowerCase();
     final path = uri.path.toLowerCase().replaceAll(RegExp(r'/+$'), '');
-    final query = uri.query.isNotEmpty ? '?${uri.query}' : '';
-    return '$scheme://$host$path$query';
+    if (host.contains('accounts.salla.com')) return 3;
+    final stripped = path.replaceFirst(RegExp(r'^/(ar|en)(?=/|$)'), '');
+    if (stripped == '/cart' || stripped.startsWith('/cart/')) return 2;
+    if (stripped == '/categories' ||
+        stripped.startsWith('/categories/') ||
+        stripped == '/offers' ||
+        stripped.startsWith('/offers/')) {
+      return 1;
+    }
+    if (stripped == '/login' ||
+        stripped.startsWith('/login/') ||
+        stripped == '/profile' ||
+        stripped.startsWith('/profile/') ||
+        stripped == '/orders' ||
+        stripped.startsWith('/orders/') ||
+        stripped == '/wishlist' ||
+        stripped.startsWith('/wishlist/')) {
+      return 3;
+    }
+    return 0;
   }
 
-  void updateCssScrollY(double y) => _currentScrollY = y > 0 ? y : 0.0;
-
-  void saveScrollPosition(WebUri? uri, double scrollY) {
-    final key = normalizeUrl(uri);
-    if (key == null) return;
-    final clamped = scrollY > 0 ? scrollY : 0.0;
-    if (_scrollHistory.isNotEmpty && _scrollHistory.last.url == key) {
-      _scrollHistory[_scrollHistory.length - 1] = (url: key, scrollY: clamped);
-      return;
+  /// Resolves confirmed storefront language (`'ar'` or `'en'`) strictly from
+  /// a loaded storefront document (`lang`/`dir` attributes and URL path).
+  static String? resolveConfirmedLanguage({
+    String? htmlLang,
+    String? htmlDir,
+    WebUri? uri,
+  }) {
+    if (uri != null) {
+      final host = uri.host.toLowerCase();
+      final isCheckoutOrExternal =
+          AppUrls.isCheckoutUri(uri) ||
+          (host.isNotEmpty && !AppUrls.isStoreHost(host));
+      if (isCheckoutOrExternal) return null;
     }
-    _scrollHistory.add((url: key, scrollY: clamped));
-    if (_scrollHistory.length > 30) _scrollHistory.removeAt(0);
-  }
 
-  bool hasSavedScrollFor(WebUri? uri) {
-    final key = normalizeUrl(uri);
-    if (key == null) return false;
-    return _scrollHistory.any((entry) => entry.url == key);
-  }
-
-  void markBackNavigation() => _pendingBackRestore = true;
-
-  double? consumeSavedScrollY(WebUri? uri) {
-    final key = normalizeUrl(uri);
-    if (key == null || _scrollHistory.isEmpty) {
-      _pendingBackRestore = false;
-      return null;
+    final normalizedLang = htmlLang?.trim().toLowerCase() ?? '';
+    if (normalizedLang == 'en' || normalizedLang.startsWith('en-')) {
+      return 'en';
     }
-    for (int i = _scrollHistory.length - 1; i >= 0; i--) {
-      if (_scrollHistory[i].url == key) {
-        final y = _scrollHistory[i].scrollY;
-        _scrollHistory.removeRange(i, _scrollHistory.length);
-        _pendingBackRestore = false;
-        return y > 0 ? y : null;
-      }
+    if (normalizedLang == 'ar' || normalizedLang.startsWith('ar-')) {
+      return 'ar';
     }
-    _pendingBackRestore = false;
+
+    final normalizedDir = htmlDir?.trim().toLowerCase() ?? '';
+    if (normalizedDir == 'ltr') return 'en';
+    if (normalizedDir == 'rtl') return 'ar';
+
+    final path = uri?.path.toLowerCase() ?? '';
+    if (path == '/en' || path.startsWith('/en/')) return 'en';
+    if (path == '/ar' || path.startsWith('/ar/')) return 'ar';
     return null;
+  }
+
+  /// Loads the last confirmed bottom-bar language from [SharedPreferences].
+  Future<void> loadPersistedLanguage() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(AppStrings.keyBarLanguage);
+      if (isClosed) return;
+      if ((saved == 'ar' || saved == 'en') && saved != state.barLanguage) {
+        emit(state.copyWith(barLanguage: saved));
+      }
+    } catch (_) {}
+  }
+
+  /// Confirms and persists `barLanguage` strictly from a loaded storefront page
+  /// so the bottom bar never flips prematurely before the page finishes switching.
+  Future<void> confirmStoreLanguage({
+    String? htmlLang,
+    String? htmlDir,
+    WebUri? uri,
+  }) async {
+    if (isClosed || state.isCheckout) return;
+    final resolved = resolveConfirmedLanguage(
+      htmlLang: htmlLang,
+      htmlDir: htmlDir,
+      uri: uri ?? _lastKnownUri,
+    );
+    if (resolved == null || resolved == state.barLanguage) return;
+    emit(state.copyWith(barLanguage: resolved));
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(AppStrings.keyBarLanguage, resolved);
+    } catch (_) {}
+  }
+
+  /// Syncs confirmed store metadata (cart count + confirmed page language)
+  /// from `onLoadStop`.
+  Future<void> syncConfirmedStoreMeta({
+    int? cartCount,
+    String? htmlLang,
+    String? htmlDir,
+    WebUri? uri,
+  }) async {
+    if (isClosed) return;
+    final newCart = (cartCount != null && cartCount != state.cartCount)
+        ? cartCount
+        : null;
+    final resolvedLang = !state.isCheckout
+        ? resolveConfirmedLanguage(
+            htmlLang: htmlLang,
+            htmlDir: htmlDir,
+            uri: uri ?? _lastKnownUri,
+          )
+        : null;
+    final nextLang = (resolvedLang != null && resolvedLang != state.barLanguage)
+        ? resolvedLang
+        : null;
+
+    if (newCart != null || nextLang != null) {
+      emit(state.copyWith(cartCount: newCart, barLanguage: nextLang));
+    }
+    if (nextLang != null) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(AppStrings.keyBarLanguage, nextLang);
+      } catch (_) {}
+    }
   }
 
   void _armColdStartSafetyTimer() {
     _safetyTimer?.cancel();
-    _safetyTimer = Timer(const Duration(milliseconds: 4000), () {
-      if (!isClosed) {
+    _safetyTimer = Timer(const Duration(milliseconds: 3500), () {
+      if (!isClosed && !state.hasLoadedOnce) {
+        emit(state.copyWith(hasLoadedOnce: true, isPageLoading: false));
+      }
+    });
+  }
+
+  void setStickyBottomActionBar(bool visible) {
+    if (!isClosed && visible != state.hasStickyBottomActionBar) {
+      emit(state.copyWith(hasStickyBottomActionBar: visible));
+    }
+  }
+
+  void setOfflineStatus(bool offline, {String? failedUrl}) {
+    if (isClosed) return;
+    if (offline) {
+      final preservedUrl =
+          failedUrl ??
+          state.failedUrl ??
+          _lastKnownUri?.toString() ??
+          AppUrls.baseUrl;
+      if (!state.isOffline || state.failedUrl != preservedUrl) {
         emit(
           state.copyWith(
-            hasCompletedInitialLoad: true,
-            showInitialLoader: false,
+            isOffline: true,
+            failedUrl: preservedUrl,
             isPageLoading: false,
-            progress: 1.0,
           ),
         );
       }
-    });
+    } else if (state.isOffline || state.failedUrl != null) {
+      emit(state.copyWith(isOffline: false, clearFailedUrl: true));
+    }
   }
 
-  void triggerTransitionLoader() {
-    emit(state.copyWith(isPageLoading: true, progress: 0.25));
-    _safetyTimer?.cancel();
-    _safetyTimer = Timer(const Duration(milliseconds: 2500), () {
-      if (!isClosed && state.isPageLoading) {
-        emit(state.copyWith(isPageLoading: false, progress: 1.0));
-      }
-    });
+  /// Returns and clears the last preserved failed URL for retry navigation.
+  String? consumeFailedUrl() {
+    final url = state.failedUrl;
+    if (url != null && !isClosed) {
+      emit(state.copyWith(clearFailedUrl: true));
+    }
+    return url;
   }
 
-  void onPageCommitVisible(WebUri? uri) => !state.hasCompletedInitialLoad
-      ? emit(
-          state.copyWith(
-            hasCompletedInitialLoad: true,
-            showInitialLoader: false,
-          ),
-        )
-      : null;
+  static bool _isBenignErrorDescription(String description) {
+    final lower = description.toLowerCase();
+    return lower.contains('err_aborted') ||
+        lower.contains('frame load interrupted') ||
+        lower.contains('plug-in handled load') ||
+        lower.contains('cancelled') ||
+        lower.contains('canceled');
+  }
 
-  void _syncNavigation(WebUri? uri, {required bool loading, double? progress}) {
-    if (uri != null) _lastKnownUri = uri;
-    final path = uri?.path.toLowerCase() ?? '';
-    final host = uri?.host.toLowerCase() ?? '';
-    final isCheckout = path.contains('/checkout') || host.contains('checkout');
-    final isStoreHost = host.isEmpty || host.contains('velinaboutiquesa.com');
+  /// Evaluates WebView resource errors by main-frame flag, error type, and
+  /// real reachability so sub-resource errors and cancelled navigations are
+  /// ignored while genuine main-frame network failures show [OfflineScreen]
+  /// and preserve `failedUrl`.
+  Future<void> handleReceivedError({
+    required WebResourceRequest request,
+    required WebResourceError error,
+    ReachabilityProbeFn? reachabilityCheck,
+  }) async {
+    if (isClosed) return;
 
-    bool nextIsArabic = state.isArabic;
-    if (uri != null && !isCheckout && isStoreHost) {
-      if (path == '/en' || path.startsWith('/en/')) {
-        nextIsArabic = false;
-      } else if (path == '/ar' || path.startsWith('/ar/')) {
-        nextIsArabic = true;
-      }
+    // 1. Ignore sub-resource failures (images, analytics, third-party scripts).
+    if (request.isForMainFrame != true) return;
+
+    // 2. Ignore non-http(s) URLs and benign/cancelled navigations.
+    final uri = request.url;
+    final scheme = uri.scheme.toLowerCase();
+    if (scheme.isNotEmpty && scheme != 'http' && scheme != 'https') return;
+    if (_ignoredErrorTypes.contains(error.type) ||
+        _isBenignErrorDescription(error.description)) {
+      return;
     }
 
-    final isMainTab = uri != null && VelinaWebViewSettings.isMainTabUrl(uri);
+    _safetyTimer?.cancel();
 
+    // 3. Probe real upstream reachability before displaying OfflineScreen.
+    bool isReachable;
+    try {
+      isReachable = await (reachabilityCheck ?? _reachabilityProbe)();
+    } catch (_) {
+      isReachable = false;
+    }
+    if (isClosed) return;
+
+    if (!isReachable) {
+      final rawUrl = uri.toString();
+      final preservedUrl = rawUrl.isNotEmpty
+          ? rawUrl
+          : (_lastKnownUri?.toString() ?? AppUrls.baseUrl);
+      emit(
+        state.copyWith(
+          isOffline: true,
+          failedUrl: preservedUrl,
+          isPageLoading: false,
+        ),
+      );
+    } else if (state.isPageLoading) {
+      emit(state.copyWith(isPageLoading: false));
+    }
+  }
+
+  void onPageCommitVisible(WebUri? uri) {
+    if (uri != null) _lastKnownUri = uri;
+    if (!state.hasLoadedOnce || state.isOffline || state.failedUrl != null) {
+      _safetyTimer?.cancel();
+      emit(
+        state.copyWith(
+          hasLoadedOnce: true,
+          isOffline: false,
+          clearFailedUrl: true,
+        ),
+      );
+    }
+  }
+
+  void _syncNavigation(
+    WebUri? uri, {
+    required bool loading,
+    bool? hasLoadedOnce,
+    bool clearOffline = false,
+    bool resetStickyBar = false,
+  }) {
+    if (uri != null) _lastKnownUri = uri;
+    final isCheckout = AppUrls.isCheckoutUri(uri);
+    final isProduct = AppUrls.isProductUri(uri);
+    final isMainTab = uri != null && WebviewSettings.isMainTabUrl(uri);
+
+    // Note: barLanguage is intentionally NOT updated here on navigation start;
+    // it syncs strictly from confirmed loaded pages via syncConfirmedStoreMeta /
+    // confirmStoreLanguage so the bottom bar never flips prematurely.
     emit(
       state.copyWith(
         isPageLoading: loading,
-        progress: progress ?? (loading ? 0.25 : 1.0),
+        hasLoadedOnce: hasLoadedOnce ?? state.hasLoadedOnce,
+        isOffline: clearOffline ? false : state.isOffline,
+        clearFailedUrl: clearOffline,
         isModalOpen: false,
         isDrawerOpen: false,
-        currentTab: path.contains('/cart') ? 1 : 0,
+        currentTab: tabIndexForUri(uri),
         isCheckout: isCheckout,
-        isArabic: nextIsArabic,
+        isProductPage: isProduct,
+        hasStickyBottomActionBar:
+            resetStickyBar ? false : state.hasStickyBottomActionBar,
+        isNavBarVisible: resetStickyBar ? true : state.isNavBarVisible,
         canGoBack: isMainTab ? false : state.canGoBack,
       ),
     );
   }
 
-  void syncTabWithUrl(WebUri? uri) => _syncNavigation(
-    uri,
-    loading: state.isPageLoading,
-    progress: state.progress,
-  );
+  void syncTabWithUrl(WebUri? uri) =>
+      _syncNavigation(uri, loading: state.isPageLoading);
+
   void setDrawerOpen(bool open) => open != state.isDrawerOpen
       ? emit(state.copyWith(isDrawerOpen: open))
       : null;
+
   void updateCartCount(int count) =>
       count != state.cartCount ? emit(state.copyWith(cartCount: count)) : null;
 
@@ -158,7 +337,7 @@ class WebViewCubit extends Cubit<WebViewState> {
     final targetUri = uri ?? _lastKnownUri;
     final allowed =
         value &&
-        (targetUri == null || !VelinaWebViewSettings.isMainTabUrl(targetUri));
+        (targetUri == null || !WebviewSettings.isMainTabUrl(targetUri));
     if (!isClosed && allowed != state.canGoBack) {
       emit(state.copyWith(canGoBack: allowed));
     }
@@ -168,8 +347,7 @@ class WebViewCubit extends Cubit<WebViewState> {
     int tab = state.currentTab;
     bool navVisible = state.isNavBarVisible;
     if (!open) {
-      final p = _lastKnownUri?.path.toLowerCase() ?? '';
-      tab = p.contains('/cart') ? 1 : 0;
+      tab = tabIndexForUri(_lastKnownUri);
       navVisible = true;
     }
     if (open != state.isModalOpen ||
@@ -186,71 +364,29 @@ class WebViewCubit extends Cubit<WebViewState> {
   }
 
   void onPageStarted(WebUri? uri) {
-    if (!_pendingBackRestore &&
-        _lastKnownUri != null &&
-        normalizeUrl(_lastKnownUri) != normalizeUrl(uri) &&
-        !hasSavedScrollFor(uri)) {
-      final prevKey = normalizeUrl(_lastKnownUri);
-      if (prevKey != null &&
-          (_scrollHistory.isEmpty || _scrollHistory.last.url != prevKey)) {
-        saveScrollPosition(_lastKnownUri, _currentScrollY);
-      }
-    }
-    if (!state.hasCompletedInitialLoad) _armColdStartSafetyTimer();
-    _syncNavigation(uri, loading: true);
-  }
-
-  void onProgressChanged(int p) {
-    final norm = (p / 100.0).clamp(0.15, 1.0);
-    final initialDone = state.hasCompletedInitialLoad || p >= 60;
-    if (p >= 75) {
-      _safetyTimer?.cancel();
-      emit(
-        state.copyWith(
-          progress: 1.0,
-          isPageLoading: false,
-          hasCompletedInitialLoad: true,
-          showInitialLoader: false,
-        ),
-      );
-    } else {
-      emit(
-        state.copyWith(
-          progress: norm,
-          isPageLoading: true,
-          hasCompletedInitialLoad: initialDone,
-          showInitialLoader: !initialDone,
-        ),
-      );
-    }
+    if (!state.hasLoadedOnce) _armColdStartSafetyTimer();
+    _syncNavigation(uri, loading: true, resetStickyBar: true);
   }
 
   void onPageLoaded(WebUri? uri) {
     _safetyTimer?.cancel();
-    emit(
-      state.copyWith(
-        hasCompletedInitialLoad: true,
-        showInitialLoader: false,
-        isPageLoading: false,
-        progress: 1.0,
-      ),
+    _syncNavigation(
+      uri,
+      loading: false,
+      hasLoadedOnce: true,
+      clearOffline: true,
     );
-    _syncNavigation(uri, loading: false);
   }
 
   void selectTab(int index) {
-    if (index == 0 || index == 1) {
-      _pendingBackRestore = false;
-      if (index == 0) _scrollHistory.clear();
-      triggerTransitionLoader();
+    if (index == 0 || index == 2) {
       emit(state.copyWith(currentTab: index, canGoBack: false));
-    } else if (index == 2 || index == 3) {
-      emit(state.copyWith(currentTab: index, isModalOpen: true));
+    } else if (index == 1 || index == 3) {
+      emit(state.copyWith(currentTab: index));
     }
   }
 
   void updateScroll(int y) {
-    final showTop = y > 350;
     final delta = y - _lastScrollY;
     bool? newNavVisible;
     if (y < 60) {
@@ -263,33 +399,13 @@ class WebViewCubit extends Cubit<WebViewState> {
       newNavVisible = true;
       _lastScrollY = y;
     }
-    if (showTop != state.showScrollToTop ||
-        (newNavVisible != null && newNavVisible != state.isNavBarVisible)) {
-      emit(
-        state.copyWith(
-          showScrollToTop: showTop,
-          isNavBarVisible: newNavVisible ?? state.isNavBarVisible,
-        ),
-      );
-    }
-  }
-
-  void updateStoreMeta({int? cartCount, bool? isArabic}) {
-    final newCart = (cartCount != null && cartCount != state.cartCount)
-        ? cartCount
-        : null;
-    final newAr =
-        (!state.isCheckout && isArabic != null && isArabic != state.isArabic)
-        ? isArabic
-        : null;
-    if (newCart != null || newAr != null) {
-      emit(state.copyWith(cartCount: newCart, isArabic: newAr));
+    if (newNavVisible != null && newNavVisible != state.isNavBarVisible) {
+      emit(state.copyWith(isNavBarVisible: newNavVisible));
     }
   }
 
   @override
   Future<void> close() {
-    _connSub?.cancel();
     _safetyTimer?.cancel();
     return super.close();
   }

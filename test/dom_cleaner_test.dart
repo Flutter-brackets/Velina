@@ -1,0 +1,162 @@
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:velina/features/webview/services/dom_cleaner_css.dart';
+import 'package:velina/features/webview/services/dom_cleaner_script.dart';
+import 'package:velina/features/webview/services/webview_scripts.dart';
+
+void main() {
+  group('DomCleanerCss', () {
+    const css = DomCleanerCss.css;
+
+    test('contains no hero typography distortion or lifted-bar padding hacks', () {
+      expect(css, isNot(contains('fixHeroTypography')));
+      expect(css, isNot(contains('s-block--hero-slider h1')));
+      expect(css, isNot(contains('clamp(1.15rem')));
+      expect(css, isNot(contains('velina-lifted-bar')));
+      expect(css, isNot(contains('velina-has-lifted-bar')));
+    });
+
+    test('applies safe body bottom padding only when native bottom nav is visible', () {
+      expect(
+        css,
+        contains('html.velina-app:not(.velina-checkout):not(.velina-hide-nav) body'),
+      );
+      expect(css, contains('padding-bottom: 105px !important;'));
+      expect(css, contains('html.velina-app.velina-hide-nav body'));
+      expect(css, contains('padding-bottom: 0 !important;'));
+    });
+
+    test('hides Salla mobile drawer red X close button cleanly', () {
+      expect(css, contains('html.velina-app .close-mobile-menu'));
+      expect(css, contains('html.velina-app #mobile-menu .close-mobile-menu'));
+      expect(css, contains('html.velina-app .mm-menu .close-mobile-menu'));
+      expect(css, contains('html.velina-app salla-menu-drawer .close-mobile-menu'));
+      expect(css, contains('html.velina-app [class*="close-mobile-menu"]'));
+      expect(css, contains('html.velina-app .mobile-menu-close'));
+      expect(css, contains('html.velina-app [id*="mobile-menu"] .sicon-cancel'));
+      expect(css, contains('html.velina-app .mm-btn_close'));
+      expect(css, contains('html.velina-app a[href="#mm-0"].close-mobile-menu'));
+    });
+
+    test('hides announcement bars, preloaders, footers, scroll-top arrows, scrollbars, and chat widgets', () {
+      expect(css, contains('salla-advertisement'));
+      expect(css, contains('.announcement-bar'));
+      expect(css, contains('.marquee-mode'));
+      expect(css, contains('.preloader'));
+      expect(css, contains('.s-loader-overlay'));
+      expect(css, contains('.page-loader'));
+      expect(css, contains('salla-footer'));
+      expect(css, contains('.store-footer'));
+      expect(css, contains('button.scroll-top'));
+      expect(css, contains('scrollbar-width: none !important;'));
+      expect(css, contains('::-webkit-scrollbar'));
+      expect(css, contains('salla-chat-widget'));
+      expect(css, contains('#wa-widget-send-button'));
+      expect(css, contains('moatmt'));
+    });
+
+    test('applies iOS touch protection while preserving text input selection', () {
+      expect(css, contains('-webkit-tap-highlight-color: transparent !important;'));
+      expect(css, contains('-webkit-touch-callout: none !important;'));
+      expect(css, contains('user-select: none !important;'));
+      expect(css, contains('-webkit-user-select: none !important;'));
+      expect(css, contains('user-select: text !important;'));
+      expect(css, contains('-webkit-touch-callout: default !important;'));
+    });
+
+    test('hides web Apple Pay express buttons on iOS WebView', () {
+      expect(css, contains('html.velina-app.velina-ios apple-pay-button'));
+      expect(css, contains('html.velina-app.velina-ios salla-apple-pay'));
+      expect(css, contains('html.velina-app.velina-ios [class*="apple-pay"]'));
+      expect(
+        css,
+        contains('html.velina-app.velina-ios button[aria-label*="Apple Pay" i]'),
+      );
+    });
+  });
+
+  group('DomCleanerScript & WebviewScripts', () {
+    test('initialUserScripts runs start & end scripts main-frame-only', () {
+      final scripts = WebviewScripts.initialUserScripts;
+      expect(scripts.length, 2);
+
+      expect(scripts[0].injectionTime, UserScriptInjectionTime.AT_DOCUMENT_START);
+      expect(scripts[0].forMainFrameOnly, isTrue);
+      expect(scripts[0].source, DomCleanerScript.startScript);
+
+      expect(scripts[1].injectionTime, UserScriptInjectionTime.AT_DOCUMENT_END);
+      expect(scripts[1].forMainFrameOnly, isTrue);
+      expect(scripts[1].source, DomCleanerScript.endScript);
+    });
+
+    test('removes fixHeroTypography, /customer/profile, lifted-bar hacks, and unload listeners', () {
+      final combined = '${DomCleanerScript.startScript}\n${DomCleanerScript.endScript}';
+      expect(combined, isNot(contains('fixHeroTypography')));
+      expect(combined, isNot(contains('/customer/profile')));
+      expect(combined, isNot(contains('velina-lifted-bar')));
+      expect(combined, isNot(contains('velina-has-lifted-bar')));
+      expect(
+        RegExp(r'''['"]before?unload['"]|\bonunload\b''').hasMatch(combined),
+        isFalse,
+      );
+    });
+
+    test('strictly scopes both startScript and endScript to velinaboutiquesa.com', () {
+      expect(DomCleanerScript.startScript, contains("host === 'velinaboutiquesa.com'"));
+      expect(DomCleanerScript.endScript, contains("host === 'velinaboutiquesa.com'"));
+      expect(DomCleanerScript.startScript, contains('velina-app'));
+      expect(DomCleanerScript.startScript, contains('velina-ios'));
+      expect(DomCleanerScript.startScript, contains('velina-checkout'));
+      expect(DomCleanerScript.startScript, contains('velina-hide-nav'));
+    });
+
+    test('endScript includes stickyBottomBar, drawer close cleanup, Speculation Rules, iOS prefetch, and Account login::open', () {
+      const end = DomCleanerScript.endScript;
+
+      // Sticky bottom-bar detection & hide-nav sync
+      expect(end, contains('stickyBottomBar'));
+      expect(end, contains('velina-hide-nav'));
+      expect(end, contains('product-single'));
+      expect(end, contains('salla-add-product-button'));
+
+      // Mobile drawer close-button removal & drawer close helper
+      expect(end, contains('hideMobileDrawerCloseButton'));
+      expect(end, contains('.close-mobile-menu'));
+      expect(end, contains('window.__velinaCloseDrawer'));
+
+      // Chromium Speculation Rules + exclusions
+      expect(end, contains('speculationrules'));
+      expect(end, contains("eagerness: 'moderate'"));
+      expect(end, contains('/cart*'));
+      expect(end, contains('/checkout*'));
+      expect(end, contains('/auth*'));
+      expect(end, contains('/login*'));
+      expect(end, contains('/logout*'));
+      expect(end, contains('*oauth*'));
+      expect(end, contains('*?*'));
+      expect(end, contains('nofollow'));
+      expect(end, contains('[download]'));
+      expect(end, contains('_blank'));
+
+      // iOS / WebKit touchstart/pointerdown prefetch fallback capped at 20
+      expect(end, contains('MAX_PREFETCH = 20'));
+      expect(end, contains('touchstart'));
+      expect(end, contains('pointerdown'));
+      expect(end, contains("link.rel = 'prefetch'"));
+      expect(end, contains("link.as = 'document'"));
+
+      // Account login::open & salla.auth.open support + /profile fallback
+      expect(end, contains('window.__velinaOpenCategories'));
+      expect(end, contains('window.__velinaOpenAccount'));
+      expect(end, contains("salla.event.dispatch('login::open')"));
+      expect(end, contains('salla.auth.open'));
+      expect(end, contains('/profile'));
+
+      // Overlay/drawer/user-menu detection + confirmed language bridge
+      expect(end, contains('salla-user-menu'));
+      expect(end, contains('isBackdropOverlayVisible'));
+      expect(end, contains('onLanguageConfirmed'));
+      expect(end, contains('scheduleSync(70)'));
+    });
+  });
+}
