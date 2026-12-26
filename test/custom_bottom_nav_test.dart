@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:velina/core/theme/app_theme.dart';
 import 'package:velina/features/webview/widgets/custom_bottom_nav.dart';
 
 void main() {
@@ -38,6 +39,18 @@ void main() {
       expect(find.text('الأقسام'), findsOneWidget);
       expect(find.text('السلة'), findsOneWidget);
       expect(find.text('حسابي'), findsOneWidget);
+
+      // Verify bundled storefront font family and crisp weights
+      expect(
+        AppTheme.darkTheme.textTheme.bodyMedium?.fontFamily,
+        AppTheme.primaryFontFamily,
+      );
+      final homeText = tester.widget<Text>(find.text('الرئيسية'));
+      final categoriesText = tester.widget<Text>(find.text('الأقسام'));
+      expect(homeText.style?.fontFamily, AppTheme.primaryFontFamily);
+      expect(homeText.style?.fontWeight, FontWeight.w700);
+      expect(categoriesText.style?.fontFamily, AppTheme.primaryFontFamily);
+      expect(categoriesText.style?.fontWeight, FontWeight.w500);
 
       // Cart badge count
       expect(find.text('3'), findsOneWidget);

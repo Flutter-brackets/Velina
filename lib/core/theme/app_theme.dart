@@ -6,6 +6,9 @@ import '../constants/app_colors.dart';
 class AppTheme {
   const AppTheme._();
 
+  /// Locally bundled geometric Arabic/Latin font family registered in pubspec.yaml.
+  static const String primaryFontFamily = 'IBMPlexSansArabic';
+
   /// Dark status & navigation bar icons over Velina's light cream/white theme.
   static const SystemUiOverlayStyle systemUiOverlayStyle = SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,
@@ -27,7 +30,7 @@ class AppTheme {
         onPrimary: AppColors.primaryBackground,
         onSurface: AppColors.pureWhite,
       ),
-      fontFamily: 'sans-serif',
+      fontFamily: primaryFontFamily,
       appBarTheme: const AppBarTheme(
         backgroundColor: AppColors.primaryBackground,
         elevation: 0,

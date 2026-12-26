@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../../core/responsive/responsive.dart';
+import '../../../core/theme/app_theme.dart';
 import 'glass_navbar_decoration.dart';
 import 'liquid_glass_pill.dart';
 import 'nav_cart_icon.dart';
@@ -68,7 +69,7 @@ class _CustomBottomNavState extends State<CustomBottomNav> {
     final innerHeight = (barHeight - 2.0).clamp(48.0, 80.0);
     final pillHeight = (innerHeight - pillInset * 2).clamp(40.0, 64.0);
     final iconSize = r.icon(21.0, min: 19.0, max: 24.0);
-    final labelFontSize = r.sp(10.0, min: 9.5, max: 12.0);
+    final labelFontSize = r.sp(10.5, min: 9.5, max: 12.0);
     final backSlotWidth = r.isTablet ? 56.0 : (r.isCompactPhone ? 48.0 : 50.0);
     final hMargin = r.bottomNavHorizontalMargin;
     final leftMargin = math.max(hMargin, viewPadding.left + 8.0);
@@ -157,7 +158,7 @@ class _CustomBottomNavState extends State<CustomBottomNav> {
                             final sel = widget.selectedIndex == i;
                             final col = sel
                                 ? Colors.white
-                                : Colors.white.withValues(alpha: 0.78);
+                                : Colors.white.withValues(alpha: 0.86);
                             return Expanded(
                               child: Center(
                                 child: Padding(
@@ -181,16 +182,24 @@ class _CustomBottomNavState extends State<CustomBottomNav> {
                                               size: iconSize,
                                               color: col,
                                             ),
-                                      SizedBox(height: r.isTablet ? 3.0 : 2.0),
+                                      SizedBox(height: r.isTablet ? 3.5 : 2.5),
                                       Text(
                                         tabs[i].$1,
                                         maxLines: 1,
                                         softWrap: false,
                                         overflow: TextOverflow.ellipsis,
                                         textScaler: compactScaler,
+                                        textHeightBehavior:
+                                            const TextHeightBehavior(
+                                              applyHeightToFirstAscent: false,
+                                              applyHeightToLastDescent: false,
+                                            ),
                                         style: TextStyle(
+                                          fontFamily:
+                                              AppTheme.primaryFontFamily,
                                           fontSize: labelFontSize,
-                                          height: 1.15,
+                                          height: 1.2,
+                                          letterSpacing: isArabic ? 0.0 : 0.15,
                                           color: col,
                                           fontWeight: sel
                                               ? FontWeight.w700
@@ -260,16 +269,22 @@ class _NavBackSlot extends StatelessWidget {
                         size: iconSize,
                         color: col,
                       ),
-                      const SizedBox(height: 2.0),
+                      const SizedBox(height: 2.5),
                       Text(
                         isArabic ? 'رجوع' : 'Back',
                         maxLines: 1,
                         softWrap: false,
                         overflow: TextOverflow.ellipsis,
                         textScaler: textScaler,
+                        textHeightBehavior: const TextHeightBehavior(
+                          applyHeightToFirstAscent: false,
+                          applyHeightToLastDescent: false,
+                        ),
                         style: TextStyle(
+                          fontFamily: AppTheme.primaryFontFamily,
                           fontSize: labelFontSize,
-                          height: 1.15,
+                          height: 1.2,
+                          letterSpacing: isArabic ? 0.0 : 0.15,
                           color: col,
                           fontWeight: FontWeight.w600,
                         ),

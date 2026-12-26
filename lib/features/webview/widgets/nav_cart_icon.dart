@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/theme/app_theme.dart';
+
 class NavCartIcon extends StatelessWidget {
   final IconData icon;
   final Color color;
@@ -47,10 +49,11 @@ class NavCartIcon extends StatelessWidget {
                 softWrap: false,
                 textScaler: textScaler,
                 style: const TextStyle(
+                  fontFamily: AppTheme.primaryFontFamily,
                   color: Colors.white,
                   fontSize: 9.0,
                   height: 1.05,
-                  fontWeight: FontWeight.bold,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ),
