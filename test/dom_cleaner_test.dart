@@ -48,11 +48,28 @@ void main() {
       expect(css, contains('salla-footer'));
       expect(css, contains('.store-footer'));
       expect(css, contains('button.scroll-top'));
+      expect(css, contains('html.velina-app .scroll-to-top'));
+      expect(css, contains('html.velina-app #scroll-to-top'));
+      expect(css, contains('html.velina-app .back-to-top'));
+      expect(css, contains('html.velina-app button[aria-label*="top" i]'));
+      expect(css, contains('html.velina-app button[aria-label*="أعلى"]'));
+      expect(css, contains('html.velina-app .velina-hidden-scroll-top'));
       expect(css, contains('scrollbar-width: none !important;'));
       expect(css, contains('::-webkit-scrollbar'));
       expect(css, contains('salla-chat-widget'));
       expect(css, contains('#wa-widget-send-button'));
       expect(css, contains('moatmt'));
+    });
+
+    test('fixes clipped RTL horizontal category tabs via .velina-fixed-tabs', () {
+      expect(css, contains('html.velina-app .velina-fixed-tabs'));
+      expect(css, contains('justify-content: flex-start !important;'));
+      expect(css, contains('flex-wrap: nowrap !important;'));
+      expect(css, contains('padding-inline: 16px !important;'));
+      expect(css, contains('scroll-padding-inline: 16px !important;'));
+      expect(css, contains('html.velina-app .velina-fixed-tabs > *'));
+      expect(css, contains('flex-shrink: 0 !important;'));
+      expect(css, contains('white-space: nowrap !important;'));
     });
 
     test('applies iOS touch protection while preserving text input selection', () {
@@ -101,13 +118,19 @@ void main() {
       );
     });
 
-    test('strictly scopes both startScript and endScript to velinaboutiquesa.com', () {
+    test('strictly scopes both startScript and endScript to velinaboutiquesa.com and preconnects Salla CDNs', () {
       expect(DomCleanerScript.startScript, contains("host === 'velinaboutiquesa.com'"));
       expect(DomCleanerScript.endScript, contains("host === 'velinaboutiquesa.com'"));
       expect(DomCleanerScript.startScript, contains('velina-app'));
       expect(DomCleanerScript.startScript, contains('velina-ios'));
       expect(DomCleanerScript.startScript, contains('velina-checkout'));
       expect(DomCleanerScript.startScript, contains('velina-hide-nav'));
+      expect(DomCleanerScript.startScript, contains('__velinaPreconnectInit'));
+      expect(DomCleanerScript.startScript, contains("link.rel = 'preconnect'"));
+      expect(DomCleanerScript.startScript, contains("link.crossOrigin = 'anonymous'"));
+      expect(DomCleanerScript.startScript, contains('https://cdn.salla.sa'));
+      expect(DomCleanerScript.startScript, contains('https://cdn.assets.salla.network'));
+      expect(DomCleanerScript.startScript, contains('https://cdn.files.salla.network'));
     });
 
     test('endScript includes stickyBottomBar, drawer close cleanup, Speculation Rules, iOS prefetch, and Account login::open', () {
@@ -156,7 +179,16 @@ void main() {
       expect(end, contains('salla-user-menu'));
       expect(end, contains('isBackdropOverlayVisible'));
       expect(end, contains('onLanguageConfirmed'));
-      expect(end, contains('scheduleSync(70)'));
+      expect(end, contains('scheduleSync(120)'));
+
+      // RTL horizontal category tab fix & corner scroll-to-top cleanup
+      expect(end, contains('fixHorizontalTabs'));
+      expect(end, contains('velina-fixed-tabs'));
+      expect(end, contains('data-velina-tabs-fixed'));
+      expect(end, contains('el.scrollLeft = 0'));
+      expect(end, contains('hideCornerScrollTopButton'));
+      expect(end, contains('velina-hidden-scroll-top'));
+      expect(end, isNot(contains("querySelectorAll('*')")));
     });
   });
 }

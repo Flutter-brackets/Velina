@@ -45,6 +45,28 @@ class DomCleanerScript {
       style.textContent = `${DomCleanerCss.css}`;
       (document.head || docEl).appendChild(style);
     }
+
+    /* Warm DNS/TLS connections for Salla core CDNs once per document */
+    if (!window.__velinaPreconnectInit) {
+      window.__velinaPreconnectInit = true;
+      var cdnOrigins = [
+        'https://cdn.salla.sa',
+        'https://cdn.assets.salla.network',
+        'https://cdn.files.salla.network'
+      ];
+      var headTarget = document.head || docEl;
+      for (var i = 0; i < cdnOrigins.length; i++) {
+        var origin = cdnOrigins[i];
+        if (!document.querySelector('link[rel="preconnect"][href="' + origin + '"]')) {
+          var link = document.createElement('link');
+          link.rel = 'preconnect';
+          link.href = origin;
+          link.crossOrigin = 'anonymous';
+          link.setAttribute('data-velina-preconnect', '1');
+          headTarget.appendChild(link);
+        }
+      }
+    }
   } catch (e) {}
 })();
 ''';
@@ -186,7 +208,9 @@ class DomCleanerScript {
       var onCartOrProduct = path.indexOf('/cart') !== -1 ||
         !!document.querySelector('.product-form, form[action*="cart"]');
       if (onCartOrProduct && document.body) {
-        var nodes = document.body.querySelectorAll('div, section, form, aside');
+        var nodes = document.body.querySelectorAll(
+          'body > div, body > section, body > form, body > aside, [style*="fixed"], [style*="sticky"], [class*="sticky"], [class*="fixed"], [class*="cart-summary"], [class*="cart-footer"], [class*="product-bar"]'
+        );
         for (var j = 0; j < nodes.length; j++) {
           var el = nodes[j];
           if (el.closest('header, nav, salla-modal, salla-login-modal, [role="dialog"]')) continue;
@@ -323,6 +347,162 @@ class DomCleanerScript {
             }
           }
           cur = cur.parentElement;
+        }
+      }
+    }
+
+    function hideCornerScrollTopButton() {
+      var vh = window.innerHeight || 0;
+      var vw = window.innerWidth || 0;
+      if (vh <= 0 || vw <= 0) return;
+
+      var candidates = document.querySelectorAll(
+        'button, a[href="#"], a[href="#top"], a[href="javascript:void(0)"], [role="button"]'
+      );
+      for (var i = 0; i < candidates.length; i++) {
+        var el = candidates[i];
+        if (!el || !el.isConnected) continue;
+        if (el.classList && (el.classList.contains('velina-hidden-scroll-top') ||
+            el.classList.contains('velina-hidden-float'))) {
+          continue;
+        }
+        if (el.closest && el.closest(
+          'header, nav, form, salla-add-product-button, salla-modal, salla-login-modal, [role="dialog"], [aria-modal="true"], .sticky-product-bar, .cart-submit-wrap'
+        )) {
+          continue;
+        }
+
+        // Corner scroll-to-top buttons are compact icon-only controls with no text.
+        if ((el.textContent || '').trim().length > 0) continue;
+
+        var hasUpIcon = false;
+        var svg = el.querySelector && el.querySelector('svg');
+        if (svg) {
+          hasUpIcon = true;
+        } else {
+          var iconNode = el.querySelector && el.querySelector('i, span');
+          var iconCls = iconNode && typeof iconNode.className === 'string'
+            ? iconNode.className.toLowerCase()
+            : '';
+          var elCls = typeof el.className === 'string' ? el.className.toLowerCase() : '';
+          var combinedCls = iconCls + ' ' + elCls;
+          if (combinedCls.indexOf('up') !== -1 ||
+              combinedCls.indexOf('top') !== -1 ||
+              combinedCls.indexOf('arrow') !== -1 ||
+              combinedCls.indexOf('chevron') !== -1 ||
+              combinedCls.indexOf('angle') !== -1 ||
+              combinedCls.indexOf('caret') !== -1) {
+            hasUpIcon = true;
+          }
+        }
+        if (!hasUpIcon) continue;
+
+        var target = el;
+        var st = window.getComputedStyle(target);
+        if (st.position !== 'fixed' && target.parentElement && target.parentElement !== document.body) {
+          var pSt = window.getComputedStyle(target.parentElement);
+          if (pSt.position === 'fixed') {
+            var pr = target.parentElement.getBoundingClientRect();
+            if (pr.width > 0 && pr.width <= 60 && pr.height > 0 && pr.height <= 60) {
+              target = target.parentElement;
+              st = pSt;
+            }
+          }
+        }
+        if (st.position !== 'fixed') continue;
+
+        var r = target.getBoundingClientRect();
+        if (r.width <= 0 || r.width > 56 || r.height <= 0 || r.height > 56) continue;
+        if (Math.abs(r.width - r.height) > 14) continue;
+
+        var nearBottom = r.bottom >= vh - 140 && r.bottom <= vh + 4;
+        var nearCorner = r.right >= vw - 56 || r.left <= 56;
+        if (nearBottom && nearCorner) {
+          target.classList.add('velina-hidden-scroll-top');
+          target.style.setProperty('display', 'none', 'important');
+          target.style.setProperty('visibility', 'hidden', 'important');
+          target.style.setProperty('pointer-events', 'none', 'important');
+        }
+      }
+    }
+
+    /* 3b. Fix RTL flexbox centering clip & overlap on horizontal category tabs */
+    var TAB_CONTAINER_SELECTOR = [
+      '[role="tablist"]',
+      '.tabs',
+      '.s-tabs',
+      '.s-tabs-header',
+      '[class*="tabs-header"]',
+      '[class*="tab-list"]',
+      '[class*="tabs-nav"]',
+      '[class*="category-tabs"]',
+      '[class*="categories-tabs"]',
+      'salla-tabs',
+      'main ul',
+      'section [class*="tabs"]'
+    ].join(',');
+
+    var TAB_EXCLUDE_SELECTOR =
+      'header, nav, footer, .swiper, .swiper-wrapper, salla-slider, salla-products-slider, [class*="slider"], [class*="carousel"], [class*="banner"], [class*="gallery"], salla-modal, salla-login-modal, [role="dialog"]';
+
+    function maybeFixTabStrip(el) {
+      if (!el || el.nodeType !== 1 || !el.isConnected) return;
+      if (el.getAttribute('data-velina-tabs-fixed') === '1') return;
+      if (el.matches && el.matches(TAB_EXCLUDE_SELECTOR)) return;
+      if (el.closest && el.closest(TAB_EXCLUDE_SELECTOR)) return;
+
+      var kids = el.children;
+      if (!kids || kids.length < 3) return;
+
+      var tabLikeCount = 0;
+      for (var k = 0; k < kids.length; k++) {
+        var child = kids[k];
+        if (child.nodeType !== 1) continue;
+        if (child.querySelector && child.querySelector('img, picture, salla-product-card')) {
+          return;
+        }
+        var tag = (child.tagName || '').toLowerCase();
+        var isTabChild = tag === 'button' || tag === 'a' || tag === 'li' ||
+          child.getAttribute('role') === 'tab' ||
+          !!(child.querySelector && child.querySelector(':scope > button, :scope > a'));
+        if (!isTabChild) continue;
+        var cr = child.getBoundingClientRect();
+        if (cr.width > 12 && cr.height > 12 && cr.height <= 80) {
+          tabLikeCount++;
+        }
+      }
+      if (tabLikeCount < 3) return;
+
+      var st = window.getComputedStyle(el);
+      var isFlex = st.display === 'flex' || st.display === 'inline-flex';
+      if (!isFlex) return;
+      if (st.flexDirection && st.flexDirection.indexOf('column') === 0) return;
+
+      var overflows = el.scrollWidth > el.clientWidth + 2;
+      if (!overflows) return;
+
+      var jc = (st.justifyContent || '').toLowerCase();
+      var centeredOrSpread = jc === 'center' || jc === 'space-around' || jc === 'space-evenly';
+      var explicitTabs = el.matches && el.matches(
+        '[role="tablist"], .tabs, .s-tabs-header, [class*="tabs-header"], [class*="tab-list"], [class*="tabs-nav"], [class*="category-tabs"]'
+      );
+      if (!centeredOrSpread && !explicitTabs) return;
+
+      el.classList.add('velina-fixed-tabs');
+      el.setAttribute('data-velina-tabs-fixed', '1');
+      el.scrollLeft = 0;
+    }
+
+    function fixHorizontalTabs() {
+      var list = document.querySelectorAll(TAB_CONTAINER_SELECTOR);
+      for (var i = 0; i < list.length; i++) {
+        var el = list[i];
+        maybeFixTabStrip(el);
+        if (el.shadowRoot) {
+          var inner = el.shadowRoot.querySelectorAll('[role="tablist"], .tabs, [class*="tabs-header"], [class*="tab-list"]');
+          for (var j = 0; j < inner.length; j++) {
+            maybeFixTabStrip(inner[j]);
+          }
         }
       }
     }
@@ -510,6 +690,8 @@ class DomCleanerScript {
       syncStickyBottomBarState(!!force);
       hideMobileDrawerCloseButton();
       hideFloatingClutter();
+      hideCornerScrollTopButton();
+      fixHorizontalTabs();
       syncConfirmedLanguage();
 
       var drawerOpen = isDrawerOpen();
@@ -530,7 +712,7 @@ class DomCleanerScript {
       syncTimer = setTimeout(function() {
         syncTimer = null;
         runSync(false);
-      }, delayMs || 70);
+      }, delayMs || 120);
     }
 
     /* 7. Reliable JS helpers for native bottom-nav tabs & back dismissal */
@@ -687,15 +869,20 @@ class DomCleanerScript {
 
     window._velinaForceSync = function() { runSync(true); };
 
-    /* 8. Lightweight debounced MutationObserver (70ms, never on scroll frames) */
+    /* 8. Lightweight debounced MutationObserver (120ms, ignores lazy sliders) */
     new MutationObserver(function(muts) {
       for (var i = 0; i < muts.length; i++) {
         var target = muts[i].target;
         var el = target && target.nodeType === 1 ? target : (target ? target.parentElement : null);
-        if (el && el.closest && el.closest('.swiper, salla-slider, [class*="slider"], [class*="carousel"]')) {
+        if (!el) continue;
+        var tag = (el.tagName || '').toLowerCase();
+        if (tag === 'img' || tag === 'picture' || tag === 'source' || tag === 'svg' || tag === 'path') {
           continue;
         }
-        scheduleSync(70);
+        if (el.closest && el.closest('.swiper, salla-slider, salla-products-slider, [class*="slider"], [class*="carousel"]')) {
+          continue;
+        }
+        scheduleSync(120);
         break;
       }
     }).observe(document.documentElement, {
@@ -707,13 +894,17 @@ class DomCleanerScript {
 
     // Re-sync cleanly on bfcache pageshow without registering any unload listener.
     window.addEventListener('pageshow', function() {
-      scheduleSync(60);
+      scheduleSync(120);
     }, { passive: true });
 
     initPrefetching();
     runSync(true);
     setTimeout(function() { runSync(false); }, 600);
-    setTimeout(hideFloatingClutter, 1800);
+    setTimeout(function() {
+      hideFloatingClutter();
+      hideCornerScrollTopButton();
+      fixHorizontalTabs();
+    }, 1800);
   } catch (e) {}
 })();
 ''';

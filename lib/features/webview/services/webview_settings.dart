@@ -366,4 +366,62 @@ class WebviewSettings {
       );
     } catch (_) {}
   }
+
+  /// Silently refreshes Salla's cart badge & Flutter cart counter on the
+  /// underlying main WebView after `ProductWebViewScreen` pops — WITHOUT
+  /// reloading the page or disturbing scroll position.
+  static Future<void> refreshCartSilently(
+    InAppWebViewController? controller,
+    void Function(int count) onCartCount,
+  ) async {
+    if (controller == null) return;
+    try {
+      const js = r'''
+(function() {
+  try {
+    function pushCount(val) {
+      if (typeof val === 'number' && !isNaN(val) && val >= 0) {
+        if (window.flutter_inappwebview && typeof window.flutter_inappwebview.callHandler === 'function') {
+          window.flutter_inappwebview.callHandler('onCartCount', val);
+        }
+      }
+    }
+    function readDomCount() {
+      var el = document.querySelector('.cart-badge, .badge--count, [data-cart-count]');
+      if (!el) return null;
+      var raw = el.getAttribute('data-cart-count') || el.textContent || '';
+      var digits = raw.replace(/[^0-9]/g, '');
+      return digits ? parseInt(digits, 10) : 0;
+    }
+    if (window.salla && salla.cart && typeof salla.cart.details === 'function') {
+      Promise.resolve(salla.cart.details()).then(function(res) {
+        var count = null;
+        if (res && res.data) {
+          if (typeof res.data.count === 'number') count = res.data.count;
+          else if (typeof res.data.total_quantity === 'number') count = res.data.total_quantity;
+          else if (res.data.cart && typeof res.data.cart.count === 'number') count = res.data.cart.count;
+        }
+        if (count === null) count = readDomCount();
+        pushCount(count);
+      }).catch(function() {
+        pushCount(readDomCount());
+      });
+    }
+    return readDomCount();
+  } catch (e) {
+    return null;
+  }
+})();
+''';
+      final res = await controller.evaluateJavascript(source: js);
+      if (res is num) {
+        onCartCount(res.toInt());
+      } else if (res != null) {
+        final parsed = int.tryParse(
+          res.toString().replaceAll(RegExp(r'[^0-9]'), ''),
+        );
+        if (parsed != null) onCartCount(parsed);
+      }
+    } catch (_) {}
+  }
 }

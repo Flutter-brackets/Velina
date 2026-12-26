@@ -8,7 +8,11 @@ import '../services/webview_offline_delegate.dart';
 import '../services/webview_prewarmer.dart';
 import '../services/webview_scripts.dart';
 import '../services/webview_settings.dart';
+import '../product_webview_screen.dart';
 import 'webview_popup_dialog.dart';
+
+typedef ProductRouteOpener =
+    Future<int?> Function(BuildContext context, Uri uri, bool isTablet);
 
 /// Pre-configured high-performance [InAppWebView] viewport for Velina Boutique.
 class WebViewViewport extends StatefulWidget {
@@ -16,6 +20,7 @@ class WebViewViewport extends StatefulWidget {
   final WebviewOfflineDelegate offlineDelegate;
   final ValueChanged<InAppWebViewController> onCreated;
   final bool? isTablet;
+  final ProductRouteOpener? onOpenProduct;
 
   const WebViewViewport({
     super.key,
@@ -23,6 +28,7 @@ class WebViewViewport extends StatefulWidget {
     required this.offlineDelegate,
     required this.onCreated,
     this.isTablet,
+    this.onOpenProduct,
   });
 
   @override
@@ -34,10 +40,12 @@ class _WebViewViewportState extends State<WebViewViewport> {
   static const Duration _recoveryCooldown = Duration(seconds: 3);
 
   PrewarmedWebView? _prewarmed;
+  InAppWebViewController? _controller;
   late final bool _isTablet;
   int _viewportGeneration = 0;
   int _recoveryAttempts = 0;
   DateTime? _lastRecoveryAt;
+  bool _isProductScreenOpen = false;
   WebUri _initialUri = WebUri(AppUrls.baseUrl);
 
   @override
@@ -151,6 +159,62 @@ class _WebViewViewportState extends State<WebViewViewport> {
     }
   }
 
+  void _openProductScreen(Uri uri) {
+    if (_isProductScreenOpen || !mounted) return;
+    _isProductScreenOpen = true;
+
+    final Future<int?> routeFuture = widget.onOpenProduct != null
+        ? widget.onOpenProduct!(context, uri, _isTablet)
+        : Navigator.of(context).push<int?>(
+            MaterialPageRoute<int?>(
+              builder: (_) => ProductWebViewScreen(
+                initialUrl: uri.toString(),
+                isTablet: _isTablet,
+              ),
+            ),
+          );
+
+    unawaited(
+      routeFuture
+          .then((returnedCartCount) {
+            if (!mounted) return;
+            if (returnedCartCount != null) {
+              widget.cubit.updateCartCount(returnedCartCount);
+            }
+            unawaited(
+              WebviewSettings.refreshCartSilently(
+                _controller,
+                widget.cubit.updateCartCount,
+              ),
+            );
+          })
+          .whenComplete(() {
+            _isProductScreenOpen = false;
+          }),
+    );
+  }
+
+  Future<NavigationActionPolicy> _handleShouldOverrideUrlLoading(
+    InAppWebViewController controller,
+    NavigationAction action,
+  ) async {
+    final uri = action.request.url;
+    if (uri != null && AppUrls.isExternalSchemeOrWhatsApp(uri)) {
+      await UrlHandlerService.launchExternalUri(uri);
+      return NavigationActionPolicy.CANCEL;
+    }
+
+    // Intercept main-frame Velina product taps and open them in the keep-alive
+    // ProductWebViewScreen so popping back returns in 0ms to the exact scroll
+    // position without reloading the main storefront WebView.
+    if (uri != null && UrlHandlerService.shouldOpenInProductScreen(action)) {
+      _openProductScreen(uri);
+      return NavigationActionPolicy.CANCEL;
+    }
+
+    return UrlHandlerService.handleUrl(action);
+  }
+
   Future<bool?> _handleCreateWindow(
     InAppWebViewController controller,
     CreateWindowAction createWindowAction,
@@ -163,12 +227,16 @@ class _WebViewViewportState extends State<WebViewViewport> {
       return false;
     }
 
-    // 2. Same-host non-dialog _blank storefront links load in the main WebView.
-    //    Never hijack auth/callback popups or explicit JS window.open dialogs.
+    // 2. Same-host non-dialog _blank storefront links open in ProductWebViewScreen
+    //    (if product URL) or load in the main WebView. Never hijack auth popups.
     if (uri != null &&
         createWindowAction.isDialog != true &&
         AppUrls.isStoreHost(uri.host) &&
         !WebviewPopupDialog.isAuthOrCallbackUri(uri)) {
+      if (AppUrls.isProductUri(uri)) {
+        _openProductScreen(uri);
+        return false;
+      }
       await controller.loadUrl(
         urlRequest: URLRequest(
           url: uri,
@@ -230,6 +298,7 @@ class _WebViewViewportState extends State<WebViewViewport> {
         initialSettings: WebviewSettings.build(isTablet: _isTablet),
         initialUserScripts: WebviewScripts.initialUserScripts,
         onWebViewCreated: (c) {
+          _controller = c;
           widget.onCreated(c);
           c.addJavaScriptHandler(
             handlerName: 'onModalState',
@@ -272,7 +341,7 @@ class _WebViewViewportState extends State<WebViewViewport> {
             _syncPrewarmedState(c, prewarmed);
           }
         },
-        shouldOverrideUrlLoading: (_, act) => UrlHandlerService.handleUrl(act),
+        shouldOverrideUrlLoading: _handleShouldOverrideUrlLoading,
         onCreateWindow: _handleCreateWindow,
         onLoadStart: (_, uri) => cubit.onPageStarted(uri),
         onPageCommitVisible: (_, uri) => cubit.onPageCommitVisible(uri),

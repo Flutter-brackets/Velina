@@ -1,12 +1,10 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
-import 'package:onesignal_flutter/onesignal_flutter.dart';
 import 'core/constants/app_strings.dart';
 import 'core/responsive/breakpoints.dart';
-import 'core/services/notification_service.dart';
+import 'core/services/onesignal_service.dart';
 import 'core/theme/app_theme.dart';
 import 'features/splash/splash_screen.dart';
 import 'features/webview/services/webview_prewarmer.dart';
@@ -46,11 +44,7 @@ void _configurePreferredOrientations() {
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
 
-  if (kDebugMode) {
-    OneSignal.Debug.setLogLevel(OSLogLevel.verbose);
-  }
-  OneSignal.initialize(NotificationService.appId);
-  NotificationService.initClickListener();
+  OneSignalService.initialize();
 
   SystemChrome.setSystemUIOverlayStyle(AppTheme.systemUiOverlayStyle);
   _configurePreferredOrientations();

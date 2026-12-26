@@ -118,6 +118,8 @@ html.velina-app .s-footer {
 html.velina-app button.scroll-top,
 html.velina-app #scroll-top,
 html.velina-app .scroll-top,
+html.velina-app .scroll-to-top,
+html.velina-app #scroll-to-top,
 html.velina-app .btn-scroll-top,
 html.velina-app [id*="scroll-top"],
 html.velina-app [class*="scroll-top"],
@@ -130,15 +132,42 @@ html.velina-app [class*="back-to-top"],
 html.velina-app [data-back-to-top],
 html.velina-app .progress-wrap,
 html.velina-app [class*="progress-wrap"],
+html.velina-app button[aria-label*="top" i],
+html.velina-app a[aria-label*="top" i],
 html.velina-app button[aria-label*="scroll to top" i],
 html.velina-app button[aria-label*="back to top" i],
-html.velina-app button[aria-label*="أعلى"] {
+html.velina-app button[aria-label*="أعلى"],
+html.velina-app a[aria-label*="أعلى"],
+html.velina-app .velina-hidden-scroll-top {
   display: none !important;
   visibility: hidden !important;
   opacity: 0 !important;
   pointer-events: none !important;
   width: 0 !important;
   height: 0 !important;
+}
+
+/* Fix RTL flexbox centering clip & overlap on horizontal category tab strips */
+html.velina-app .velina-fixed-tabs {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  justify-content: flex-start !important;
+  align-items: center !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  -webkit-overflow-scrolling: touch !important;
+  padding-inline: 16px !important;
+  gap: 8px !important;
+  scroll-padding-inline: 16px !important;
+  box-sizing: border-box !important;
+}
+
+html.velina-app .velina-fixed-tabs > * {
+  flex: 0 0 auto !important;
+  flex-shrink: 0 !important;
+  white-space: nowrap !important;
+  position: relative !important;
+  transform: none !important;
 }
 
 /* Hide floating WhatsApp / chat / customer-service widget containers */

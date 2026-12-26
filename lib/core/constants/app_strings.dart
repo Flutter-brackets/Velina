@@ -38,4 +38,5 @@ class AppStrings {
   // Storage Keys
   static const String keyOnboardingCompleted = 'onboarding_completed';
   static const String keyBarLanguage = 'velina_bar_language';
+  static const String keyNotificationPrompted = 'velina_notification_prompted';
 }

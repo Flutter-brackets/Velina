@@ -4,7 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import '../../core/constants/app_colors.dart';
-import '../../core/services/notification_service.dart';
+import '../../core/services/notification_prompt_manager.dart';
+import '../../core/services/onesignal_service.dart';
 import '../../core/theme/app_theme.dart';
 import 'cubit/webview_cubit.dart';
 import 'cubit/webview_state.dart';
@@ -33,6 +34,7 @@ class _MainWebViewContent extends StatefulWidget {
 class _MainWebViewContentState extends State<_MainWebViewContent> {
   InAppWebViewController? _c;
   late final WebviewOfflineDelegate _offlineDelegate;
+  Timer? _notificationPromptTimer;
 
   @override
   void initState() {
@@ -40,27 +42,44 @@ class _MainWebViewContentState extends State<_MainWebViewContent> {
     _offlineDelegate = WebviewOfflineDelegate(
       cubit: context.read<WebViewCubit>(),
     )..start();
-    NotificationService.pendingUrl.addListener(_onPendingUrl);
+    OneSignalService.pendingUrl.addListener(_onPendingUrl);
+
+    // Prompt for push permission ONLY after MainWebViewScreen is mounted and
+    // active (never before runApp), guarded by SharedPreferences.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _notificationPromptTimer = NotificationPromptManager.instance
+          .schedulePrompt();
+    });
   }
 
   @override
   void dispose() {
-    NotificationService.pendingUrl.removeListener(_onPendingUrl);
+    _notificationPromptTimer?.cancel();
+    OneSignalService.pendingUrl.removeListener(_onPendingUrl);
     unawaited(_offlineDelegate.dispose());
     super.dispose();
   }
 
   void _onPendingUrl() {
-    final u = NotificationService.pendingUrl.value;
-    if (u != null && _c != null) {
-      _c?.loadUrl(
+    final controller = _c;
+    if (controller == null) return;
+    final target = OneSignalService.consumePendingUrl();
+    final validated = OneSignalService.validateAllowedStoreUrl(target);
+    if (validated == null) return;
+
+    if (mounted) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    }
+
+    unawaited(
+      controller.loadUrl(
         urlRequest: URLRequest(
-          url: WebUri(u),
+          url: WebUri(validated),
           cachePolicy: URLRequestCachePolicy.USE_PROTOCOL_CACHE_POLICY,
         ),
-      );
-      NotificationService.clearPendingUrl();
-    }
+      ),
+    );
   }
 
   Future<void> _refreshCanGoBack() async {
