@@ -2,7 +2,36 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:velina/core/constants/app_urls.dart';
+import 'package:velina/features/webview/services/webview_scripts.dart';
 import 'package:velina/features/webview/services/webview_settings.dart';
+
+class _StubTabController extends PlatformInAppWebViewController {
+  _StubTabController()
+    : super.implementation(PlatformInAppWebViewControllerCreationParams(id: 1));
+
+  final List<String> evaluatedScripts = [];
+  final List<String> loadedUrls = [];
+  dynamic evalResult = false;
+
+  @override
+  Future<dynamic> evaluateJavascript({
+    required String source,
+    ContentWorld? contentWorld,
+  }) async {
+    evaluatedScripts.add(source);
+    return evalResult;
+  }
+
+  @override
+  Future<void> loadUrl({
+    required URLRequest urlRequest,
+    // ignore: deprecated_member_use
+    Uri? iosAllowingReadAccessTo,
+    WebUri? allowingReadAccessTo,
+  }) async {
+    loadedUrls.add(urlRequest.url?.toString() ?? '');
+  }
+}
 
 void main() {
   group('WebviewSettings', () {
@@ -192,6 +221,25 @@ void main() {
         AppUrls.isExternalSchemeOrWhatsApp(Uri.parse('https://velinaboutiquesa.com/ar')),
         isFalse,
       );
+    });
+
+    test('handleTabAction(index == 1) NEVER navigates to /categories when openCategoriesJs returns false', () async {
+      final platformController = _StubTabController()..evalResult = false;
+      final controller = InAppWebViewController.fromPlatform(
+        platform: platformController,
+      );
+
+      await WebviewSettings.handleTabAction(
+        controller,
+        1,
+        barLanguage: 'ar',
+        currentUri: WebUri('https://velinaboutiquesa.com/ar'),
+      );
+
+      expect(platformController.evaluatedScripts, [
+        WebviewScripts.openCategoriesJs,
+      ]);
+      expect(platformController.loadedUrls, isEmpty);
     });
   });
 }

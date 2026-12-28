@@ -303,19 +303,13 @@ class WebviewSettings {
         await loadStoreUrl(homeUrlForLanguage(lang));
       }
     } else if (index == 1) {
-      // Categories: open native Salla drawer via helper, with safe URL fallback.
-      dynamic opened;
+      // Categories: open native Salla drawer overlay only.
+      // NEVER fall back to /categories (returns HTTP 410 Gone on this store).
       try {
-        opened = await controller.evaluateJavascript(
+        await controller.evaluateJavascript(
           source: WebviewScripts.openCategoriesJs,
         );
-      } catch (_) {
-        opened = false;
-      }
-      final didOpenDrawer = opened == true || opened?.toString() == 'true';
-      if (!didOpenDrawer) {
-        await loadStoreUrl(categoriesUrlForLanguage(lang));
-      }
+      } catch (_) {}
     } else if (index == 2) {
       // Cart: reliably navigate to /$lang/cart (never staying stuck on Home).
       final onCartInLang =

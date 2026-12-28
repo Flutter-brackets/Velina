@@ -251,6 +251,18 @@ void main() {
       expect(end, contains('onLanguageConfirmed'));
       expect(end, contains('scheduleSync(120)'));
 
+      // Self-contained openCategoriesJs, live-DOM closeDrawerIfOpenJs, and non-cancellable sync
+      expect(end, contains('setTimeout(function() { runSync(true); }, 50);'));
+      expect(WebviewScripts.openCategoriesJs, contains('.mburger'));
+      expect(WebviewScripts.openCategoriesJs, contains("document.readyState === 'loading'"));
+      expect(WebviewScripts.openCategoriesJs, contains('DOMContentLoaded'));
+      expect(WebviewScripts.openCategoriesJs, contains('mobile-menu::open'));
+      expect(WebviewScripts.closeDrawerIfOpenJs, contains('mm-wrapper_opened'));
+      expect(WebviewScripts.closeDrawerIfOpenJs, contains('mm-wrapper--opened'));
+      expect(WebviewScripts.closeDrawerIfOpenJs, contains('mm-ocd--open'));
+      expect(WebviewScripts.closeDrawerIfOpenJs, contains('salla-mobile-menu[open]'));
+      expect(WebviewScripts.closeDrawerIfOpenJs, contains('.mm-wrapper__blocker'));
+
       // RTL horizontal category tab fix & corner scroll-to-top cleanup
       expect(end, contains('fixHorizontalTabs'));
       expect(end, contains('velina-fixed-tabs'));

@@ -101,8 +101,29 @@ class _MainWebViewContentState extends State<_MainWebViewContent> {
   Future<void> _handleBack(bool didPop, dynamic _) async {
     if (didPop) return;
     final cubit = context.read<WebViewCubit>();
-    if (cubit.state.isDrawerOpen && _c != null) {
-      await _c!.evaluateJavascript(source: WebviewScripts.closeDrawerJs);
+    final wasDrawerOpen = cubit.state.isDrawerOpen;
+    if (_c != null) {
+      dynamic closed;
+      try {
+        closed = await _c!.evaluateJavascript(
+          source: WebviewScripts.closeDrawerIfOpenJs,
+        );
+      } catch (_) {
+        closed = false;
+      }
+      final closedLiveDrawer =
+          closed == true || closed?.toString() == 'true';
+      if (closedLiveDrawer || wasDrawerOpen) {
+        if (!closedLiveDrawer && wasDrawerOpen) {
+          try {
+            await _c!.evaluateJavascript(source: WebviewScripts.closeDrawerJs);
+          } catch (_) {}
+        }
+        cubit.setDrawerOpen(false);
+        return;
+      }
+    } else if (wasDrawerOpen) {
+      cubit.setDrawerOpen(false);
       return;
     }
     if (await _c?.canGoBack() ?? false) {

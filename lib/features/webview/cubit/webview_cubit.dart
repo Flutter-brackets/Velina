@@ -336,8 +336,22 @@ class WebViewCubit extends Cubit<WebViewState> {
     );
   }
 
-  void syncTabWithUrl(WebUri? uri) =>
-      _syncNavigation(uri, loading: state.isPageLoading);
+  static bool _isFragmentOnlyChange(WebUri? prev, WebUri? next) {
+    if (prev == null || next == null) return false;
+    return prev.scheme.toLowerCase() == next.scheme.toLowerCase() &&
+        prev.host.toLowerCase() == next.host.toLowerCase() &&
+        prev.port == next.port &&
+        prev.path == next.path &&
+        prev.query == next.query;
+  }
+
+  void syncTabWithUrl(WebUri? uri) {
+    if (_isFragmentOnlyChange(_lastKnownUri, uri)) {
+      _lastKnownUri = uri;
+      return;
+    }
+    _syncNavigation(uri, loading: state.isPageLoading);
+  }
 
   void setDrawerOpen(bool open) => open != state.isDrawerOpen
       ? emit(state.copyWith(isDrawerOpen: open))

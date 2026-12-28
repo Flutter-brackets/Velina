@@ -1035,18 +1035,21 @@ class DomCleanerScript {
         if (trigger && typeof trigger.click === 'function') {
           trigger.click();
           scheduleSync(60);
+          setTimeout(function() { runSync(true); }, 50);
           return true;
         }
         var menu = document.querySelector('salla-mobile-menu, salla-menu-drawer');
         if (menu && typeof menu.open === 'function') {
           menu.open();
           scheduleSync(60);
+          setTimeout(function() { runSync(true); }, 50);
           return true;
         }
         if (window.salla && salla.event && typeof salla.event.dispatch === 'function' &&
             document.querySelector('#mobile-menu, salla-mobile-menu, salla-menu-drawer, .mm-menu')) {
           salla.event.dispatch('mobile-menu::open');
           scheduleSync(60);
+          setTimeout(function() { runSync(true); }, 50);
           return true;
         }
       } catch (e) {}

@@ -21,13 +21,122 @@ class WebviewScripts {
         ),
       ]);
 
-  /// Invokes Salla's native categories drawer via `window.__velinaOpenCategories()`.
-  static const String openCategoriesJs =
-      '(function(){ try { return typeof window.__velinaOpenCategories === "function" ? window.__velinaOpenCategories() : false; } catch(e){ return false; } })();';
+  /// Self-contained trigger for Salla's native categories drawer.
+  /// Works even before `DomCleanerScript.endScript` finishes running, and
+  /// queues a one-shot `DOMContentLoaded` trigger if the document is still
+  /// loading so Flutter never falls back to a dead `/categories` URL.
+  static const String openCategoriesJs = r'''
+(function() {
+  try {
+    function openNow() {
+      if (typeof window.__velinaOpenCategories === 'function' && window.__velinaOpenCategories()) {
+        return true;
+      }
+      var trigger = document.querySelector(
+        '.mburger, a[href="#mobile-menu"], [data-id="mobile-menu"], .header-btn--menu, .s-mobile-menu-trigger'
+      );
+      if (trigger && typeof trigger.click === 'function') {
+        trigger.click();
+        setTimeout(function() {
+          if (typeof window._velinaForceSync === 'function') window._velinaForceSync();
+        }, 50);
+        return true;
+      }
+      var menu = document.querySelector('salla-mobile-menu, salla-menu-drawer');
+      if (menu && typeof menu.open === 'function') {
+        menu.open();
+        setTimeout(function() {
+          if (typeof window._velinaForceSync === 'function') window._velinaForceSync();
+        }, 50);
+        return true;
+      }
+      if (window.salla && salla.event && typeof salla.event.dispatch === 'function' &&
+          document.querySelector('#mobile-menu, salla-mobile-menu, salla-menu-drawer, .mm-menu')) {
+        salla.event.dispatch('mobile-menu::open');
+        setTimeout(function() {
+          if (typeof window._velinaForceSync === 'function') window._velinaForceSync();
+        }, 50);
+        return true;
+      }
+      return false;
+    }
+
+    if (openNow()) return true;
+
+    if (document.readyState === 'loading') {
+      if (!window.__velinaPendingCategories) {
+        window.__velinaPendingCategories = true;
+        document.addEventListener('DOMContentLoaded', function() {
+          window.__velinaPendingCategories = false;
+          openNow();
+        }, { once: true });
+      }
+      return true;
+    }
+  } catch (e) {}
+  return false;
+})();
+''';
 
   /// Dismisses Salla's mobile drawer via `window.__velinaCloseDrawer()`.
   static const String closeDrawerJs =
       '(function(){ try { return typeof window.__velinaCloseDrawer === "function" ? window.__velinaCloseDrawer() : false; } catch(e){ return false; } })();';
+
+  /// Checks the live DOM for an open Salla mobile drawer; if open, closes it
+  /// immediately and returns `true` (otherwise returns `false`).
+  static const String closeDrawerIfOpenJs = r'''
+(function() {
+  try {
+    var d = document.documentElement;
+    var b = document.body;
+    var isOpen = !!(
+      (d && (d.classList.contains('mm-wrapper_opened') ||
+             d.classList.contains('mm-wrapper--opened') ||
+             d.classList.contains('mm-ocd--open'))) ||
+      (b && (b.classList.contains('mm-ocd--open') ||
+             b.classList.contains('s-drawer-open'))) ||
+      document.querySelector(
+        '.mm-menu_opened, .mm-menu--opened, .mm-ocd--open, salla-mobile-menu[open], salla-menu-drawer[open], #mobile-menu.mm-menu_opened, .s-drawer--open'
+      )
+    );
+
+    if (!isOpen) {
+      var blockers = document.querySelectorAll('.mm-wrapper__blocker, .mm-ocd__backdrop');
+      for (var i = 0; i < blockers.length; i++) {
+        var el = blockers[i];
+        var st = window.getComputedStyle(el);
+        if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) < 0.05) {
+          continue;
+        }
+        var r = el.getBoundingClientRect();
+        if (r.width > 40 && r.height > 40) {
+          isOpen = true;
+          break;
+        }
+      }
+    }
+
+    if (!isOpen) return false;
+
+    if (typeof window.__velinaCloseDrawer === 'function') {
+      window.__velinaCloseDrawer();
+    } else {
+      var blocker = document.querySelector('.mm-wrapper__blocker, .mm-ocd__backdrop');
+      if (blocker && typeof blocker.click === 'function') blocker.click();
+      var menu = document.querySelector('salla-mobile-menu, salla-menu-drawer');
+      if (menu && typeof menu.close === 'function') menu.close();
+      if (d) d.classList.remove('mm-wrapper_opened', 'mm-wrapper--opened', 'mm-ocd--open');
+      if (b) b.classList.remove('mm-ocd--open', 's-drawer-open');
+    }
+
+    if (typeof window._velinaForceSync === 'function') {
+      setTimeout(window._velinaForceSync, 50);
+    }
+    return true;
+  } catch (e) {}
+  return false;
+})();
+''';
 
   /// Opens Salla's native account menu or login modal via
   /// `window.__velinaOpenAccount()`. Returns `true` when handled in-page.

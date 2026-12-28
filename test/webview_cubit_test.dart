@@ -206,6 +206,31 @@ void main() {
       expect(cubit.state.isCheckout, true);
     });
 
+    test('syncTabWithUrl preserves isDrawerOpen and isModalOpen on hash-only fragment changes', () {
+      cubit.onPageLoaded(WebUri('https://velinaboutiquesa.com/ar'));
+      cubit.setDrawerOpen(true);
+      cubit.setModalOpen(true);
+      expect(cubit.state.isDrawerOpen, true);
+      expect(cubit.state.isModalOpen, true);
+
+      // Opening drawer via <a href="#mobile-menu"> fires a fragment-only history update
+      cubit.syncTabWithUrl(WebUri('https://velinaboutiquesa.com/ar#mobile-menu'));
+      expect(cubit.lastKnownUri.toString(), 'https://velinaboutiquesa.com/ar#mobile-menu');
+      expect(cubit.state.isDrawerOpen, true);
+      expect(cubit.state.isModalOpen, true);
+
+      cubit.syncTabWithUrl(WebUri('https://velinaboutiquesa.com/ar#mm-0'));
+      expect(cubit.lastKnownUri.toString(), 'https://velinaboutiquesa.com/ar#mm-0');
+      expect(cubit.state.isDrawerOpen, true);
+      expect(cubit.state.isModalOpen, true);
+
+      // Actual path navigation still resets drawer/modal state normally
+      cubit.syncTabWithUrl(WebUri('https://velinaboutiquesa.com/ar/cart'));
+      expect(cubit.state.currentTab, 2);
+      expect(cubit.state.isDrawerOpen, false);
+      expect(cubit.state.isModalOpen, false);
+    });
+
     test('onPageLoaded completes loading, marks hasLoadedOnce, and clears offline state', () {
       cubit.setOfflineStatus(
         true,
