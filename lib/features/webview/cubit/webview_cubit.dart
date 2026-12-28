@@ -58,6 +58,8 @@ class WebViewCubit extends Cubit<WebViewState> {
     }
     if (stripped == '/login' ||
         stripped.startsWith('/login/') ||
+        stripped == '/account' ||
+        stripped.startsWith('/account/') ||
         stripped == '/profile' ||
         stripped.startsWith('/profile/') ||
         stripped == '/orders' ||
@@ -179,6 +181,10 @@ class WebViewCubit extends Cubit<WebViewState> {
   }
 
   void setStickyBottomActionBar(bool visible) {
+    final tab = tabIndexForUri(_lastKnownUri);
+    if (visible && (tab == 2 || tab == 3) && !state.isCheckout) {
+      return;
+    }
     if (!isClosed && visible != state.hasStickyBottomActionBar) {
       emit(state.copyWith(hasStickyBottomActionBar: visible));
     }
@@ -297,9 +303,11 @@ class WebViewCubit extends Cubit<WebViewState> {
     bool resetStickyBar = false,
   }) {
     if (uri != null) _lastKnownUri = uri;
+    if (resetStickyBar) _lastScrollY = 0;
     final isCheckout = AppUrls.isCheckoutUri(uri);
     final isProduct = AppUrls.isProductUri(uri);
     final isMainTab = uri != null && WebviewSettings.isMainTabUrl(uri);
+    final nextTab = tabIndexForUri(uri);
 
     // Note: barLanguage is intentionally NOT updated here on navigation start;
     // it syncs strictly from confirmed loaded pages via syncConfirmedStoreMeta /
@@ -312,12 +320,17 @@ class WebViewCubit extends Cubit<WebViewState> {
         clearFailedUrl: clearOffline,
         isModalOpen: false,
         isDrawerOpen: false,
-        currentTab: tabIndexForUri(uri),
+        currentTab: nextTab,
         isCheckout: isCheckout,
         isProductPage: isProduct,
         hasStickyBottomActionBar:
-            resetStickyBar ? false : state.hasStickyBottomActionBar,
-        isNavBarVisible: resetStickyBar ? true : state.isNavBarVisible,
+            (resetStickyBar || nextTab == 2 || nextTab == 3)
+            ? false
+            : state.hasStickyBottomActionBar,
+        isNavBarVisible:
+            (resetStickyBar || nextTab == 2 || nextTab == 3 || !loading)
+            ? true
+            : state.isNavBarVisible,
         canGoBack: isMainTab ? false : state.canGoBack,
       ),
     );
@@ -370,6 +383,7 @@ class WebViewCubit extends Cubit<WebViewState> {
 
   void onPageLoaded(WebUri? uri) {
     _safetyTimer?.cancel();
+    _lastScrollY = 0;
     _syncNavigation(
       uri,
       loading: false,
@@ -379,24 +393,37 @@ class WebViewCubit extends Cubit<WebViewState> {
   }
 
   void selectTab(int index) {
-    if (index == 0 || index == 2) {
-      emit(state.copyWith(currentTab: index, canGoBack: false));
-    } else if (index == 1 || index == 3) {
-      emit(state.copyWith(currentTab: index));
+    if (index >= 0 && index <= 3) {
+      emit(
+        state.copyWith(
+          currentTab: index,
+          canGoBack: false,
+          isNavBarVisible: true,
+        ),
+      );
     }
   }
 
   void updateScroll(int y) {
+    final tab = tabIndexForUri(_lastKnownUri);
+    if (tab == 2 || tab == 3) {
+      _lastScrollY = y;
+      if (!state.isNavBarVisible) {
+        emit(state.copyWith(isNavBarVisible: true));
+      }
+      return;
+    }
+
     final delta = y - _lastScrollY;
     bool? newNavVisible;
     if (y < 60) {
       newNavVisible = true;
       _lastScrollY = y;
-    } else if (delta > 25 && state.isNavBarVisible) {
-      newNavVisible = false;
+    } else if (delta > 25) {
+      if (state.isNavBarVisible) newNavVisible = false;
       _lastScrollY = y;
-    } else if (delta < -25 && !state.isNavBarVisible) {
-      newNavVisible = true;
+    } else if (delta < -25) {
+      if (!state.isNavBarVisible) newNavVisible = true;
       _lastScrollY = y;
     }
     if (newNavVisible != null && newNavVisible != state.isNavBarVisible) {

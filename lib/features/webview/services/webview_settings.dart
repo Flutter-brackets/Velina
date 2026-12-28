@@ -200,6 +200,15 @@ class WebviewSettings {
   static String loginUrlForLanguage(String barLanguage) =>
       'https://${AppUrls.storeHost}/${normalizeLanguage(barLanguage)}/login';
 
+  static const Set<String> _nonMainHomeQueryKeys = {
+    'q',
+    's',
+    'search',
+    'page',
+    'category',
+    'brand',
+  };
+
   static bool isMainTabUrl(WebUri? uri) {
     if (uri == null) return true;
     final host = uri.host.toLowerCase();
@@ -207,11 +216,23 @@ class WebviewSettings {
     if (host.contains('accounts.salla.com')) return true;
     if (!AppUrls.isStoreHost(host)) return false;
     final stripped = path.replaceFirst(RegExp(r'^/(ar|en)(?=/|$)'), '');
-    if (stripped.isEmpty && uri.query.isEmpty) return true;
-    if (stripped == '/categories' || stripped == '/offers') return true;
-    if (stripped == '/cart') return true;
+    if (stripped.isEmpty) {
+      final hasNavQuery = uri.queryParameters.keys.any(
+        (k) => _nonMainHomeQueryKeys.contains(k.toLowerCase()),
+      );
+      return !hasNavQuery;
+    }
+    if (stripped == '/categories' ||
+        stripped.startsWith('/categories/') ||
+        stripped == '/offers' ||
+        stripped.startsWith('/offers/')) {
+      return true;
+    }
+    if (stripped == '/cart' || stripped.startsWith('/cart/')) return true;
     if (stripped == '/login' ||
         stripped.startsWith('/login/') ||
+        stripped == '/account' ||
+        stripped.startsWith('/account/') ||
         stripped == '/profile' ||
         stripped.startsWith('/profile/') ||
         stripped == '/orders' ||
@@ -221,6 +242,7 @@ class WebviewSettings {
       return true;
     }
     if (stripped == '/search' || stripped.startsWith('/search/')) return true;
+    if (stripped == '/blog' || stripped.startsWith('/blog/')) return true;
     return false;
   }
 
@@ -241,6 +263,7 @@ class WebviewSettings {
     InAppWebViewController? controller,
     int index, {
     String barLanguage = 'ar',
+    WebUri? currentUri,
   }) async {
     if (controller == null) return;
     final lang = normalizeLanguage(barLanguage);
@@ -254,15 +277,17 @@ class WebviewSettings {
       );
     }
 
-    WebUri? currentUri;
-    try {
-      currentUri = await controller.getUrl();
-    } catch (_) {}
+    WebUri? resolvedUri = currentUri;
+    if (resolvedUri == null) {
+      try {
+        resolvedUri = await controller.getUrl();
+      } catch (_) {}
+    }
 
-    final curHost = currentUri?.host.toLowerCase() ?? '';
+    final curHost = resolvedUri?.host.toLowerCase() ?? '';
     final curPath =
-        currentUri?.path.toLowerCase().replaceAll(RegExp(r'/+$'), '') ?? '';
-    final curQuery = currentUri?.query ?? '';
+        resolvedUri?.path.toLowerCase().replaceAll(RegExp(r'/+$'), '') ?? '';
+    final curQuery = resolvedUri?.query ?? '';
 
     if (index == 0) {
       // Home: smooth-scroll if already at active-language home, else navigate cleanly.
@@ -304,8 +329,24 @@ class WebviewSettings {
         await loadStoreUrl(cartUrlForLanguage(lang));
       }
     } else if (index == 3) {
-      // Account: trigger Salla header login / login::open / salla-user-menu;
-      // only fall back to /$lang/profile if JS returned false (unhandled).
+      // Same-tab guard: already on /$lang/account/profile, /account/profile,
+      // /$lang/profile, or /profile on velinaboutiquesa.com -> scroll to top.
+      final onProfileInLang =
+          AppUrls.isStoreHost(curHost) &&
+          (curPath == '/$lang/account/profile' ||
+              curPath == '/account/profile' ||
+              curPath == '/$lang/profile' ||
+              curPath == '/profile');
+      if (onProfileInLang) {
+        await controller.evaluateJavascript(
+          source: "window.scrollTo({ top: 0, behavior: 'smooth' });",
+        );
+        return;
+      }
+
+      // Account:
+      // - ONLY navigate to velinaboutiquesa.com/$lang/profile when verified logged in (`'logged_in'`).
+      // - Guest / unknown stays on the current page with Salla's login modal open (never hits guest lock screen).
       dynamic handled;
       try {
         handled = await controller.evaluateJavascript(
@@ -314,8 +355,8 @@ class WebviewSettings {
       } catch (_) {
         handled = false;
       }
-      final wasHandled = handled == true || handled?.toString() == 'true';
-      if (!wasHandled) {
+      final res = handled?.toString().trim();
+      if (res == 'logged_in') {
         await loadStoreUrl(accountProfileUrlForLanguage(lang));
       }
     }

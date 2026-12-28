@@ -16,7 +16,7 @@ void main() {
       expect(css, isNot(contains('velina-has-lifted-bar')));
     });
 
-    test('applies safe body bottom padding only when native bottom nav is visible', () {
+    test('applies safe body bottom padding only when native bottom nav is visible and docks cart checkout bar cleanly', () {
       expect(
         css,
         contains('html.velina-app:not(.velina-checkout):not(.velina-hide-nav) body'),
@@ -24,6 +24,47 @@ void main() {
       expect(css, contains('padding-bottom: 105px !important;'));
       expect(css, contains('html.velina-app.velina-hide-nav body'));
       expect(css, contains('padding-bottom: 0 !important;'));
+
+      // Cart page docking rules with seamless cream background & overlay hiding
+      expect(css, contains('html.velina-app.velina-cart-page body'));
+      expect(css, contains('padding-bottom: 220px !important;'));
+      expect(css, contains('html.velina-app.velina-cart-page .velina-cart-checkout-bar'));
+      expect(css, contains('bottom: 0 !important;'));
+      expect(css, contains('margin-bottom: 0 !important;'));
+      expect(css, contains('background-color: var(--velina-cart-cream, #FAF6F0) !important;'));
+      expect(css, contains('padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)) !important;'));
+      expect(css, contains('z-index: 10 !important;'));
+      expect(css, contains('html.velina-app.velina-cart-page.velina-overlay-open .velina-cart-checkout-bar'));
+      expect(css, contains('visibility: hidden !important;'));
+      expect(css, contains('pointer-events: none !important;'));
+    });
+
+    test('scopes loader hiding outside Salla modals and styles centered login spinner', () {
+      expect(
+        css,
+        contains(
+          '.s-loader-overlay:not(salla-login-modal *):not(salla-modal *):not(.s-modal *):not([role="dialog"] *)',
+        ),
+      );
+      expect(
+        css,
+        contains(
+          '.loading-overlay:not(salla-login-modal *):not(salla-modal *):not(.s-modal *):not([role="dialog"] *)',
+        ),
+      );
+      expect(css, contains('#velina-login-spinner'));
+      expect(css, contains('z-index: 1000000 !important;'));
+    });
+
+    test('hides Salla branding footers and profile badge flash at document start while preserving accounts.salla.com links', () {
+      expect(css, contains('html.velina-app .mobile-nav,'));
+      expect(css, contains('html.velina-app .s-user-menu-toggler:not(.opened) .s-user-menu-dropdown'));
+      expect(css, contains('html.velina-app a[href*="salla.sa"]'));
+      expect(css, contains('html.velina-app a[href*="salla.com"]:not([href*="accounts.salla.com"])'));
+      expect(css, contains('html.velina-app [class*="powered-by"]'));
+      expect(css, contains('html.velina-app [class*="salla-logo"]'));
+      expect(css, contains('html.velina-app.velina-profile-page .s-user-menu-unread'));
+      expect(css, contains('html.velina-app .velina-hidden-branding'));
     });
 
     test('hides Salla mobile drawer red X close button cleanly', () {
@@ -123,6 +164,7 @@ void main() {
       expect(DomCleanerScript.endScript, contains("host === 'velinaboutiquesa.com'"));
       expect(DomCleanerScript.startScript, contains('velina-app'));
       expect(DomCleanerScript.startScript, contains('velina-ios'));
+      expect(DomCleanerScript.startScript, contains('velina-cart-page'));
       expect(DomCleanerScript.startScript, contains('velina-checkout'));
       expect(DomCleanerScript.startScript, contains('velina-hide-nav'));
       expect(DomCleanerScript.startScript, contains('__velinaPreconnectInit'));
@@ -131,6 +173,7 @@ void main() {
       expect(DomCleanerScript.startScript, contains('https://cdn.salla.sa'));
       expect(DomCleanerScript.startScript, contains('https://cdn.assets.salla.network'));
       expect(DomCleanerScript.startScript, contains('https://cdn.files.salla.network'));
+      expect(DomCleanerScript.startScript, contains('https://accounts.salla.com'));
     });
 
     test('endScript includes stickyBottomBar, drawer close cleanup, Speculation Rules, iOS prefetch, and Account login::open', () {
@@ -168,12 +211,39 @@ void main() {
       expect(end, contains("link.rel = 'prefetch'"));
       expect(end, contains("link.as = 'document'"));
 
-      // Account login::open & salla.auth.open support + /profile fallback
+      // Account strict user.id + user.type === 'user' logged_in check + login::open & salla.auth.open support
       expect(end, contains('window.__velinaOpenCategories'));
       expect(end, contains('window.__velinaOpenAccount'));
+      expect(end, contains("hasValidUid && utype === 'user'"));
+      expect(end, contains("return 'logged_in';"));
       expect(end, contains("salla.event.dispatch('login::open')"));
       expect(end, contains('salla.auth.open'));
-      expect(end, contains('/profile'));
+
+      // Cart & Profile guards, cream background variable, overlay hiding, strict modal checks, and branding cleanup
+      expect(end, contains('isCartRoute'));
+      expect(end, contains('isProfileRoute'));
+      expect(end, contains('if (isCartRoute() || isProfileRoute()) return false;'));
+      expect(end, contains('velina-cart-page'));
+      expect(end, contains('velina-profile-page'));
+      expect(end, contains('velina-overlay-open'));
+      expect(end, contains('velina-cart-checkout-bar'));
+      expect(end, contains('--velina-cart-cream'));
+      expect(end, contains('#FAF6F0'));
+      expect(end, contains('dockCartCheckoutBar'));
+      expect(end, contains("SALLA-USER-MENU"));
+      expect(end, contains("SALLA-SEARCH"));
+      expect(end, contains('mr.height >= 80'));
+      expect(end, contains('hasFixedOverlayPosition'));
+      expect(end, contains('isNonModalWidget'));
+      expect(end, contains('bindSallaModalEvents'));
+      expect(end, contains("salla.event.on('login::open'"));
+      expect(end, contains("salla.event.on('modal::close'"));
+      expect(end, contains('velina-login-spinner'));
+      expect(end, contains("'visible'"));
+      expect(end, contains('hideSallaBranding'));
+      expect(end, contains('مدعوم من سلة'));
+      expect(end, contains('powered by salla'));
+      expect(end, contains('velina-hidden-branding'));
 
       // Overlay/drawer/user-menu detection + confirmed language bridge
       expect(end, contains('salla-user-menu'));

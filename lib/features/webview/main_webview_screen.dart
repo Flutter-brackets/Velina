@@ -123,82 +123,87 @@ class _MainWebViewContentState extends State<_MainWebViewContent> {
       child: PopScope(
         canPop: false,
         onPopInvokedWithResult: _handleBack,
-        child: Scaffold(
-          backgroundColor: AppColors.creamBackground,
-          extendBody: true,
-          body: SafeArea(
-            bottom: false,
-            child: Stack(
-              children: [
-                RepaintBoundary(
-                  child: WebViewViewport(
-                    key: const ValueKey('velina_stable_vp'),
-                    cubit: cubit,
-                    offlineDelegate: _offlineDelegate,
-                    isTablet: isTablet,
-                    onCreated: (c) {
-                      _c = c;
-                      _offlineDelegate.attachController(c, isTablet: isTablet);
-                      _onPendingUrl();
-                    },
-                  ),
-                ),
-                WebviewStatusOverlay(
-                  onRetry: () => unawaited(_offlineDelegate.retry()),
-                ),
-              ],
-            ),
-          ),
-          bottomNavigationBar: BlocBuilder<WebViewCubit, WebViewState>(
-            buildWhen: (p, c) =>
-                p.isDrawerOpen != c.isDrawerOpen ||
-                p.isNavBarVisible != c.isNavBarVisible ||
-                p.hideBottomNavForPage != c.hideBottomNavForPage ||
-                p.currentTab != c.currentTab ||
-                p.isModalOpen != c.isModalOpen ||
-                p.cartCount != c.cartCount ||
-                p.barLanguage != c.barLanguage ||
-                p.canGoBack != c.canGoBack,
-            builder: (navContext, s) {
-              final isKeyboard =
-                  MediaQuery.viewInsetsOf(navContext).bottom > 0;
-              final hide =
-                  isKeyboard ||
-                  s.hideBottomNavForPage ||
-                  s.isModalOpen ||
-                  s.isDrawerOpen ||
-                  !s.isNavBarVisible;
-              return RepaintBoundary(
-                child: AnimatedSlide(
-                  offset: hide ? const Offset(0, 1.5) : Offset.zero,
-                  duration: const Duration(milliseconds: 250),
-                  curve: Curves.easeInOut,
-                  child: AnimatedOpacity(
-                    opacity: hide ? 0.0 : 1.0,
-                    duration: const Duration(milliseconds: 200),
-                    child: IgnorePointer(
-                      ignoring: hide,
-                      child: CustomBottomNav(
-                        selectedIndex: s.currentTab,
-                        onTabSelected: (i) async {
-                          cubit.selectTab(i);
-                          await WebviewSettings.handleTabAction(
-                            _c,
-                            i,
-                            barLanguage: s.barLanguage,
-                          );
-                          await _refreshCanGoBack();
-                        },
-                        barLanguage: s.barLanguage,
-                        cartCount: s.cartCount,
-                        showBack: s.canGoBack,
-                        onBack: _goBack,
-                      ),
+        child: Material(
+          color: AppColors.creamBackground,
+          child: Stack(
+            children: [
+              Scaffold(
+                backgroundColor: AppColors.creamBackground,
+                body: SafeArea(
+                  bottom: false,
+                  child: RepaintBoundary(
+                    child: WebViewViewport(
+                      key: const ValueKey('velina_stable_vp'),
+                      cubit: cubit,
+                      offlineDelegate: _offlineDelegate,
+                      isTablet: isTablet,
+                      onCreated: (c) {
+                        _c = c;
+                        _offlineDelegate.attachController(c, isTablet: isTablet);
+                        _onPendingUrl();
+                      },
                     ),
                   ),
                 ),
-              );
-            },
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: BlocBuilder<WebViewCubit, WebViewState>(
+                  buildWhen: (p, c) =>
+                      p.isDrawerOpen != c.isDrawerOpen ||
+                      p.isNavBarVisible != c.isNavBarVisible ||
+                      p.hideBottomNavForPage != c.hideBottomNavForPage ||
+                      p.currentTab != c.currentTab ||
+                      p.isModalOpen != c.isModalOpen ||
+                      p.cartCount != c.cartCount ||
+                      p.barLanguage != c.barLanguage ||
+                      p.canGoBack != c.canGoBack,
+                  builder: (navContext, s) {
+                    final isKeyboard =
+                        MediaQuery.viewInsetsOf(navContext).bottom > 100;
+                    final hide =
+                        isKeyboard ||
+                        s.hideBottomNavForPage ||
+                        s.isModalOpen ||
+                        s.isDrawerOpen ||
+                        !s.isNavBarVisible;
+                    return AnimatedSlide(
+                      offset: hide ? const Offset(0, 1.5) : Offset.zero,
+                      duration: const Duration(milliseconds: 250),
+                      curve: Curves.easeInOut,
+                      child: AnimatedOpacity(
+                        opacity: hide ? 0.0 : 1.0,
+                        duration: const Duration(milliseconds: 200),
+                        child: IgnorePointer(
+                          ignoring: hide,
+                          child: CustomBottomNav(
+                            selectedIndex: s.currentTab,
+                            onTabSelected: (i) async {
+                              cubit.selectTab(i);
+                              await WebviewSettings.handleTabAction(
+                                _c,
+                                i,
+                                barLanguage: s.barLanguage,
+                                currentUri: cubit.lastKnownUri,
+                              );
+                            },
+                            barLanguage: s.barLanguage,
+                            cartCount: s.cartCount,
+                            showBack: s.canGoBack,
+                            onBack: _goBack,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              WebviewStatusOverlay(
+                onRetry: () => unawaited(_offlineDelegate.retry()),
+              ),
+            ],
           ),
         ),
       ),

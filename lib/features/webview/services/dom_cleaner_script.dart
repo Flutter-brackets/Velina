@@ -31,11 +31,19 @@ class DomCleanerScript {
     }
 
     var path = (window.location && window.location.pathname || '').toLowerCase();
+    var strippedPath = path.replace(/\\/+\$/, '').replace(/^\\/(ar|en)(?=\\/|\$)/, '').replace(/\\/+\$/, '');
+    var isCart = strippedPath === '/cart' || strippedPath.indexOf('/cart/') === 0;
+    var isProfile = strippedPath === '/profile' ||
+      strippedPath.indexOf('/profile/') === 0 ||
+      strippedPath === '/account' ||
+      strippedPath.indexOf('/account/') === 0;
     var isCheckout = host.indexOf('checkout') !== -1 ||
       host.indexOf('payment') !== -1 ||
       path.indexOf('/checkout') !== -1 ||
       path.indexOf('/payment') !== -1;
     var isProduct = /\\/p\\d+(?:\$|[/?#])/i.test(path);
+    docEl.classList.toggle('velina-cart-page', isCart);
+    docEl.classList.toggle('velina-profile-page', isProfile);
     docEl.classList.toggle('velina-checkout', isCheckout);
     docEl.classList.toggle('velina-hide-nav', isCheckout || isProduct);
 
@@ -52,7 +60,8 @@ class DomCleanerScript {
       var cdnOrigins = [
         'https://cdn.salla.sa',
         'https://cdn.assets.salla.network',
-        'https://cdn.files.salla.network'
+        'https://cdn.files.salla.network',
+        'https://accounts.salla.com'
       ];
       var headTarget = document.head || docEl;
       for (var i = 0; i < cdnOrigins.length; i++) {
@@ -104,6 +113,21 @@ class DomCleanerScript {
     function isProductRoute() {
       var p = (window.location && window.location.pathname || '').toLowerCase();
       return /\/p\d+(?:$|[/?#])/i.test(p);
+    }
+
+    function isCartRoute() {
+      var p = (window.location && window.location.pathname || '').toLowerCase().replace(/\/+$/, '');
+      var stripped = p.replace(/^\/(ar|en)(?=\/|$)/, '').replace(/\/+$/, '');
+      return stripped === '/cart' || stripped.indexOf('/cart/') === 0;
+    }
+
+    function isProfileRoute() {
+      var p = (window.location && window.location.pathname || '').toLowerCase().replace(/\/+$/, '');
+      var stripped = p.replace(/^\/(ar|en)(?=\/|$)/, '').replace(/\/+$/, '');
+      return stripped === '/profile' ||
+        stripped.indexOf('/profile/') === 0 ||
+        stripped === '/account' ||
+        stripped.indexOf('/account/') === 0;
     }
 
     function isRenderedBox(node, minW, minH) {
@@ -174,6 +198,7 @@ class DomCleanerScript {
     function detectStickyBottomActionBar() {
       var checkout = isCheckoutRoute();
       if (checkout) return true;
+      if (isCartRoute() || isProfileRoute()) return false;
 
       if (isProductRoute()) return true;
       if (document.body && document.body.classList.contains('product-single')) {
@@ -228,12 +253,182 @@ class DomCleanerScript {
       return false;
     }
 
+    function isCreamBg(c) {
+      var s = (c || '').trim().toLowerCase().replace(/\s+/g, '');
+      return s !== '' && s !== 'transparent' && s !== 'rgba(0,0,0,0)' &&
+        s !== '#fff' && s !== '#ffffff' && s !== 'white' &&
+        s !== 'rgb(255,255,255)' && s !== 'rgba(255,255,255,1)';
+    }
+
+    function dockCartCheckoutBar() {
+      if (!isCartRoute()) return;
+      var vh = window.innerHeight || 0;
+      var vw = window.innerWidth || 0;
+      if (vh <= 0 || vw <= 0) return;
+
+      var nodes = document.querySelectorAll(
+        'salla-cart-summary-card, .s-cart-summary-card, .cart-submit-wrap, [class*="cart-summary"], [class*="sticky-cart"], [class*="cart-footer"], [data-cart-submit]'
+      );
+      for (var i = 0; i < nodes.length; i++) {
+        var target = nodes[i];
+        if (!target || !target.isConnected) continue;
+        if (target.closest('header, nav, salla-modal, salla-login-modal, [role="dialog"]')) continue;
+        var st = window.getComputedStyle(target);
+        while (st.position !== 'fixed' && st.position !== 'sticky' &&
+               target.parentElement && target.parentElement !== document.body) {
+          target = target.parentElement;
+          st = window.getComputedStyle(target);
+        }
+        if (st.position !== 'fixed' && st.position !== 'sticky') continue;
+        var r = target.getBoundingClientRect();
+        if (r.width < vw * 0.5 || r.height < 40 || r.height > 340 || r.bottom < vh - 160) continue;
+        if (!target.classList.contains('s-cart-summary-card') &&
+            (target.tagName || '').toLowerCase() !== 'salla-cart-summary-card' &&
+            !hasProductOrCartAction(target) &&
+            (target.textContent || '').indexOf('المجموع') === -1) {
+          continue;
+        }
+
+        var cream = '#FAF6F0';
+        var probes = [
+          target.querySelector && target.querySelector('.s-cart-summary-card-action'),
+          target.querySelector && target.querySelector('.s-cart-summary-card-bar'),
+          target
+        ];
+        for (var p = 0; p < probes.length; p++) {
+          if (probes[p] && isCreamBg(window.getComputedStyle(probes[p]).backgroundColor)) {
+            cream = window.getComputedStyle(probes[p]).backgroundColor;
+            break;
+          }
+        }
+        if (cream === '#FAF6F0') {
+          var appEl = document.getElementById('app') || document.documentElement;
+          var ast = appEl ? window.getComputedStyle(appEl) : null;
+          var v = ast && (ast.getPropertyValue('--lm-bg-sec') || ast.getPropertyValue('--lm-bg-color'));
+          if (isCreamBg(v)) cream = v.trim();
+        }
+        if (document.documentElement) {
+          document.documentElement.style.setProperty('--velina-cart-cream', cream);
+        }
+        target.classList.add('velina-cart-checkout-bar');
+      }
+    }
+
+    function hideSallaBranding() {
+      var nodes = document.querySelectorAll(
+        'a[href*="salla.sa"], a[href*="salla.com"]:not([href*="accounts.salla.com"]), [class*="powered-by"], [class*="salla-logo"]'
+      );
+      for (var i = 0; i < nodes.length; i++) {
+        if (!nodes[i].closest('header, nav, main form, salla-modal, salla-login-modal, salla-product-card, [role="dialog"]')) {
+          nodes[i].classList.add('velina-hidden-branding');
+        }
+      }
+      var boxes = document.querySelectorAll('footer, [class*="footer"], [class*="powered"], [class*="copyright"], p, span, small');
+      for (var j = 0; j < boxes.length; j++) {
+        var box = boxes[j];
+        if (box.closest('header, nav, form, salla-modal, salla-login-modal, salla-product-card, [role="dialog"]')) continue;
+        if (box.querySelector('main, header, nav, form, input, #app, salla-product-card')) continue;
+        var txt = (box.textContent || '').trim();
+        if (txt.length > 0 && txt.length <= 160 &&
+            (txt.indexOf('مدعوم من سلة') !== -1 || txt.toLowerCase().indexOf('powered by salla') !== -1)) {
+          box.classList.add('velina-hidden-branding');
+        }
+      }
+    }
+
+    var loginSpinnerTimer = null;
+    function hideLoginSpinner() {
+      if (loginSpinnerTimer) { clearTimeout(loginSpinnerTimer); loginSpinnerTimer = null; }
+      var sp = document.getElementById('velina-login-spinner');
+      if (sp && sp.parentNode) sp.parentNode.removeChild(sp);
+    }
+
+    function hasVisibleLoginForm() {
+      var hosts = document.querySelectorAll(
+        'salla-login-modal, .s-login-modal, salla-modal[visible]:not(.s-hidden), [role="dialog"]'
+      );
+      for (var i = 0; i < hosts.length; i++) {
+        var h = hosts[i];
+        var input = (h.querySelector && h.querySelector('input:not([type="hidden"])')) ||
+          (h.shadowRoot && h.shadowRoot.querySelector('input:not([type="hidden"])'));
+        if (input && isRenderedBox(input, 40, 20)) return true;
+      }
+      return false;
+    }
+
+    function syncLoginSpinner() {
+      if (!document.getElementById('velina-login-spinner')) return;
+      if (hasVisibleLoginForm()) {
+        hideLoginSpinner();
+        return;
+      }
+      var iframe = document.querySelector('salla-login-modal iframe, .s-login-modal iframe');
+      if (!iframe) return;
+      if (iframe.getAttribute('loading') === 'lazy') iframe.removeAttribute('loading');
+      if (iframe.getAttribute('data-velina-loaded') === '1') {
+        hideLoginSpinner();
+        return;
+      }
+      if (!iframe.getAttribute('data-velina-watched')) {
+        iframe.setAttribute('data-velina-watched', '1');
+        iframe.addEventListener('load', function() {
+          iframe.setAttribute('data-velina-loaded', '1');
+          setTimeout(hideLoginSpinner, 250);
+        }, { once: true });
+      }
+    }
+
+    function showLoginSpinner() {
+      if (!document.body || document.getElementById('velina-login-spinner')) return;
+      if (hasVisibleLoginForm()) return;
+      var sp = document.createElement('div');
+      sp.id = 'velina-login-spinner';
+      sp.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(sp);
+      if (loginSpinnerTimer) clearTimeout(loginSpinnerTimer);
+      loginSpinnerTimer = setTimeout(hideLoginSpinner, 10000);
+      syncLoginSpinner();
+    }
+
+    function notifyLoginOpening() {
+      if (document.documentElement) {
+        document.documentElement.classList.add('velina-overlay-open');
+      }
+      if (lastModal !== true) {
+        lastModal = true;
+        callFlutter('onModalState', true);
+      }
+      showLoginSpinner();
+      scheduleSync(60);
+    }
+
+    function bindSallaModalEvents() {
+      if (window.__velinaLoginEventsBound) return;
+      if (!window.salla || !salla.event || typeof salla.event.on !== 'function') return;
+      window.__velinaLoginEventsBound = true;
+      salla.event.on('login::open', notifyLoginOpening);
+      salla.event.on('salla.login.dialog.open', notifyLoginOpening);
+      salla.event.on('salla-login::ready', hideLoginSpinner);
+      var onModalClosed = function() {
+        hideLoginSpinner();
+        scheduleSync(60);
+        setTimeout(function() { runSync(false); }, 400);
+      };
+      salla.event.on('modal::close', onModalClosed);
+      salla.event.on('salla-login::closing', onModalClosed);
+      salla.event.on('salla-login::dismissed', onModalClosed);
+    }
+
     var lastStickyBar = null;
     function syncStickyBottomBarState(force) {
       var checkout = isCheckoutRoute();
+      var cartPage = isCartRoute();
+      var profilePage = isProfileRoute();
       var hasSticky = detectStickyBottomActionBar();
       var docEl = document.documentElement;
       if (docEl) {
+        docEl.classList.toggle('velina-cart-page', cartPage);
+        docEl.classList.toggle('velina-profile-page', profilePage);
         docEl.classList.toggle('velina-checkout', checkout);
         docEl.classList.toggle('velina-hide-nav', checkout || hasSticky);
       }
@@ -622,36 +817,141 @@ class DomCleanerScript {
       );
     }
 
+    function hasFixedOverlayPosition(node) {
+      var cur = node;
+      var hops = 0;
+      while (cur && cur.nodeType === 1 && hops < 5) {
+        var pos = window.getComputedStyle(cur).position;
+        if (pos === 'fixed') return true;
+        cur = cur.parentElement || (cur.getRootNode && cur.getRootNode().host) || null;
+        hops++;
+      }
+      return false;
+    }
+
+    function isNonModalWidget(el) {
+      var cls = typeof el.className === 'string' ? el.className.toLowerCase() : '';
+      if (cls.indexOf('flatpickr') !== -1) {
+        return cls.indexOf('open') === -1 || !hasFixedOverlayPosition(el);
+      }
+      if (cls.indexOf('iti__') !== -1 || cls.indexOf('intl-tel') !== -1) {
+        return !hasFixedOverlayPosition(el);
+      }
+      return false;
+    }
+
     function isModalOrDropdownVisible(el) {
       if (!el || !el.isConnected) return false;
       if (el.getAttribute('aria-hidden') === 'true' ||
           el.getAttribute('open') === 'false' ||
-          el.getAttribute('is-open') === 'false') {
+          el.getAttribute('is-open') === 'false' ||
+          el.classList.contains('s-hidden') ||
+          isNonModalWidget(el)) {
         return false;
       }
-      var subSel = '.s-modal-body, .s-modal-wrapper, .s-modal-sub-wrapper, .s-modal-content, .s-search-results, .s-dropdown-content, .s-user-menu-dropdown, [role="dialog"], [role="menu"], iframe';
-      var subs = el.querySelectorAll(subSel);
-      if ((!subs || !subs.length) && el.shadowRoot) {
-        subs = el.shadowRoot.querySelectorAll(subSel);
-      }
-      if (subs && subs.length) {
-        for (var i = 0; i < subs.length; i++) {
-          if (isRenderedBox(subs[i], 40, 40)) return true;
+      var tag = (el.tagName || '').toUpperCase();
+      if (tag === 'SALLA-USER-MENU') {
+        // Ignore salla-user-menu completely unless a floating dropdown child is open with height >= 80.
+        var menuSel = '.s-dropdown-content, .s-user-menu-dropdown, [role="menu"]';
+        var menus = el.querySelectorAll(menuSel);
+        if ((!menus || !menus.length) && el.shadowRoot) {
+          menus = el.shadowRoot.querySelectorAll(menuSel);
+        }
+        for (var m = 0; m < menus.length; m++) {
+          var menu = menus[m];
+          if (menu.closest && menu.closest('main')) continue;
+          var toggler = menu.closest && menu.closest('.s-user-menu-toggler');
+          if (toggler && !toggler.classList.contains('opened')) continue;
+          var mPos = window.getComputedStyle(menu).position;
+          if (mPos !== 'fixed' && mPos !== 'absolute') continue;
+          var mr = menu.getBoundingClientRect();
+          if (mr.height >= 80 && isRenderedBox(menu, 40, 80)) return true;
         }
         return false;
       }
-      return isRenderedBox(el, 40, 40);
+      if (tag === 'SALLA-SEARCH') {
+        var resSel = '.s-search-results, [role="dialog"]';
+        var resList = el.querySelectorAll(resSel);
+        if ((!resList || !resList.length) && el.shadowRoot) {
+          resList = el.shadowRoot.querySelectorAll(resSel);
+        }
+        for (var s = 0; s < resList.length; s++) {
+          var srPos = window.getComputedStyle(resList[s]).position;
+          if ((srPos === 'fixed' || srPos === 'absolute') &&
+              resList[s].getBoundingClientRect().height >= 80 &&
+              isRenderedBox(resList[s], 40, 80)) {
+            return true;
+          }
+        }
+        return false;
+      }
+
+      var isSallaModalHost = tag === 'SALLA-MODAL' ||
+        tag === 'SALLA-LOGIN-MODAL' ||
+        tag === 'SALLA-LOCALIZATION-MODAL' ||
+        el.classList.contains('s-login-modal') ||
+        el.classList.contains('s-modal');
+
+      if (isSallaModalHost) {
+        var hasExplicitOpen = (el.hasAttribute('visible') && !el.classList.contains('s-hidden')) ||
+          (el.hasAttribute('open') && el.getAttribute('open') !== 'false') ||
+          el.isOpen === true ||
+          el.getAttribute('is-open') === 'true' ||
+          !!el.querySelector('salla-modal[visible]:not(.s-hidden), salla-modal[open]:not(.s-hidden)');
+        if (!hasExplicitOpen) return false;
+
+        var modalNodes = el.querySelectorAll(
+          '.s-modal-overlay, .s-modal-body, .s-modal-wrapper, .s-modal-content, [role="dialog"], iframe'
+        );
+        if ((!modalNodes || !modalNodes.length) && el.shadowRoot) {
+          modalNodes = el.shadowRoot.querySelectorAll(
+            '.s-modal-overlay, .s-modal-body, .s-modal-wrapper, .s-modal-content, [role="dialog"], iframe'
+          );
+        }
+        for (var k = 0; k < modalNodes.length; k++) {
+          var mn = modalNodes[k];
+          if (mn.closest && mn.closest('.s-hidden')) continue;
+          if (mn.classList.contains('s-modal-entering') ||
+              (hasFixedOverlayPosition(mn) && isRenderedBox(mn, 40, 40))) {
+            return true;
+          }
+        }
+        return hasFixedOverlayPosition(el) && isRenderedBox(el, 120, 80);
+      }
+
+      // Generic [role="dialog"] / [aria-modal="true"]: require active modal state AND fixed overlay.
+      var hasActiveDialogState = el.getAttribute('aria-modal') === 'true' ||
+        (el.hasAttribute('open') && el.getAttribute('open') !== 'false') ||
+        (el.hasAttribute('visible') && !el.classList.contains('s-hidden'));
+      if (!hasActiveDialogState) return false;
+      return hasFixedOverlayPosition(el) && isRenderedBox(el, 120, 80);
     }
 
     function isBackdropOverlayVisible() {
+      if (document.body && document.body.classList.contains('modal-is-open') &&
+          document.querySelector('salla-modal[visible]:not(.s-hidden), .s-modal-overlay')) {
+        return true;
+      }
       var backdrops = document.querySelectorAll(
-        '.s-modal-backdrop, .s-overlay, .mm-wrapper__blocker, .mm-ocd__backdrop, [class*="modal-backdrop"], [class*="modal-overlay"]'
+        '.s-modal-overlay, .s-modal-backdrop, .mm-wrapper__blocker, .mm-ocd__backdrop, [class*="modal-backdrop"], [class*="modal-overlay"]'
       );
       for (var i = 0; i < backdrops.length; i++) {
         var el = backdrops[i];
+        if (el.closest('.s-hidden')) continue;
+        var hostModal = el.closest && el.closest('salla-modal, .s-modal');
+        if (hostModal && !hostModal.hasAttribute('visible') &&
+            !hostModal.hasAttribute('open') && hostModal.isOpen !== true) {
+          continue;
+        }
         var st = window.getComputedStyle(el);
-        if (st.position !== 'fixed' && st.position !== 'absolute') continue;
-        if (isRenderedBox(el, 180, 180)) return true;
+        if (st.display === 'none' || st.visibility === 'hidden') continue;
+        if (st.position !== 'fixed') continue;
+        if (st.pointerEvents === 'none' && !el.classList.contains('s-modal-entering')) continue;
+        var r = el.getBoundingClientRect();
+        if (r.width >= 180 && r.height >= 180 &&
+            (parseFloat(st.opacity) >= 0.05 || el.classList.contains('s-modal-entering'))) {
+          return true;
+        }
       }
       return false;
     }
@@ -687,10 +987,13 @@ class DomCleanerScript {
     var syncTimer = null;
 
     function runSync(force) {
+      bindSallaModalEvents();
       syncStickyBottomBarState(!!force);
+      dockCartCheckoutBar();
       hideMobileDrawerCloseButton();
       hideFloatingClutter();
       hideCornerScrollTopButton();
+      hideSallaBranding();
       fixHorizontalTabs();
       syncConfirmedLanguage();
 
@@ -701,6 +1004,14 @@ class DomCleanerScript {
       }
 
       var modalOpen = drawerOpen || isAnyModalOpen();
+      if (modalOpen) {
+        syncLoginSpinner();
+      } else {
+        hideLoginSpinner();
+      }
+      if (document.documentElement) {
+        document.documentElement.classList.toggle('velina-overlay-open', modalOpen);
+      }
       if (force || modalOpen !== lastModal) {
         lastModal = modalOpen;
         callFlutter('onModalState', modalOpen);
@@ -795,40 +1106,37 @@ class DomCleanerScript {
       try {
         var isLoggedIn = false;
         if (window.salla && salla.config && typeof salla.config.get === 'function') {
-          var uid = salla.config.get('user.id');
-          var utype = (salla.config.get('user.type') || '').toString().toLowerCase();
-          if ((uid && String(uid) !== '0') || utype === 'user') {
+          var rawUid = salla.config.get('user.id');
+          var uidStr = rawUid == null ? '' : String(rawUid).trim().toLowerCase();
+          var hasValidUid = uidStr !== '' && uidStr !== '0' && uidStr !== 'null' && uidStr !== 'undefined';
+          var utype = (salla.config.get('user.type') || '').toString().trim().toLowerCase();
+          if (hasValidUid && utype === 'user') {
             isLoggedIn = true;
           }
         }
 
-        var authLink = document.querySelector(
-          'salla-user-menu a[href*="/orders"], salla-user-menu a[href*="/profile"], salla-user-menu a[href*="/wishlist"], salla-user-menu a[href*="accounts.salla.com"]'
-        );
-        if (!isLoggedIn && authLink) {
-          isLoggedIn = true;
+        if (isLoggedIn) {
+          return 'logged_in';
         }
 
-        if (isLoggedIn) {
-          if (clickVisibleMatch([
-            'header salla-user-menu button',
-            'salla-user-menu button',
-            'salla-user-menu [role="button"]',
-            'salla-user-menu .s-user-menu-trigger'
-          ])) {
-            scheduleSync(60);
-            return true;
-          }
-          if (authLink && authLink.href) {
-            window.location.href = authLink.href;
-            return true;
-          }
-          var lang = ((document.documentElement && document.documentElement.lang) || '').toLowerCase().indexOf('en') === 0 ? 'en' : 'ar';
-          window.location.href = '/' + lang + '/profile';
+        // Guest / unknown: trigger Salla login modal directly and ALWAYS return true
+        // so Flutter never navigates a guest to /ar/profile (guest lock screen).
+        if (window.salla && salla.event && typeof salla.event.dispatch === 'function') {
+          notifyLoginOpening();
+          salla.event.dispatch('login::open');
           return true;
         }
-
-        // Guest / logged-out: first click the visible header account/login button.
+        if (window.salla && salla.auth && typeof salla.auth.open === 'function') {
+          notifyLoginOpening();
+          salla.auth.open();
+          return true;
+        }
+        var modal = document.querySelector('salla-login-modal');
+        if (modal && typeof modal.open === 'function') {
+          notifyLoginOpening();
+          modal.open();
+          return true;
+        }
         if (clickVisibleMatch([
           'header salla-user-menu button',
           'header [onclick*="login"]',
@@ -842,29 +1150,12 @@ class DomCleanerScript {
           'button[aria-label*="حساب"]',
           'button[aria-label*="login" i]'
         ])) {
-          scheduleSync(60);
+          notifyLoginOpening();
           return true;
         }
-
-        // Fallback: invoke Salla's native JS login API directly.
-        if (window.salla && salla.event && typeof salla.event.dispatch === 'function') {
-          salla.event.dispatch('login::open');
-          scheduleSync(60);
-          return true;
-        }
-        if (window.salla && salla.auth && typeof salla.auth.open === 'function') {
-          salla.auth.open();
-          scheduleSync(60);
-          return true;
-        }
-        var modal = document.querySelector('salla-login-modal');
-        if (modal && typeof modal.open === 'function') {
-          modal.open();
-          scheduleSync(60);
-          return true;
-        }
+        return true;
       } catch (e) {}
-      return false;
+      return true;
     };
 
     window._velinaForceSync = function() { runSync(true); };
@@ -887,7 +1178,7 @@ class DomCleanerScript {
       }
     }).observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ['class', 'open', 'is-open', 'aria-hidden', 'aria-expanded', 'lang', 'dir'],
+      attributeFilter: ['class', 'open', 'is-open', 'visible', 'aria-hidden', 'aria-expanded', 'lang', 'dir'],
       childList: true,
       subtree: true
     });
@@ -903,6 +1194,7 @@ class DomCleanerScript {
     setTimeout(function() {
       hideFloatingClutter();
       hideCornerScrollTopButton();
+      hideSallaBranding();
       fixHorizontalTabs();
     }, 1800);
   } catch (e) {}

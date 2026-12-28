@@ -21,6 +21,32 @@ html.velina-app.velina-checkout body {
   padding-bottom: 0 !important;
 }
 
+/* Cart page: dock sticky checkout bar snugly above CustomBottomNav with seamless cream background */
+html.velina-app.velina-cart-page {
+  --mobile-nav-height: 0px !important;
+  --mobile-nav-inner-height: 10px !important;
+}
+
+html.velina-app.velina-cart-page body {
+  padding-bottom: 220px !important;
+}
+
+html.velina-app.velina-cart-page #app salla-cart-summary-card.velina-cart-checkout-bar,
+html.velina-app.velina-cart-page .velina-cart-checkout-bar {
+  bottom: 0 !important;
+  margin-bottom: 0 !important;
+  border-bottom: 0 !important;
+  background-color: var(--velina-cart-cream, #FAF6F0) !important;
+  padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)) !important;
+  z-index: 10 !important;
+}
+
+html.velina-app.velina-cart-page.velina-overlay-open #app salla-cart-summary-card.velina-cart-checkout-bar,
+html.velina-app.velina-cart-page.velina-overlay-open .velina-cart-checkout-bar {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
 /* Hide scrollbars for crisp native app feel */
 html.velina-app,
 html.velina-app body,
@@ -80,12 +106,16 @@ html.velina-app .velina-hidden-drawer-close {
   height: 0 !important;
 }
 
-/* Hide web bottom nav, announcement/marquee bars, preloaders & footers */
+/* Hide web bottom nav, closed user-menu dropdown flash, announcement/marquee bars & footers at document start */
 html.velina-app #mobile-nav,
+html.velina-app .mobile-nav,
 html.velina-app .mobile-nav-inner,
 html.velina-app .mobile-nav-outer,
 html.velina-app .s-bottom-nav,
 html.velina-app salla-bottom-nav,
+html.velina-app salla-floating-button,
+html.velina-app .s-user-menu-toggler:not(.opened) .s-user-menu-dropdown,
+html.velina-app .s-user-menu-dropdown-header-close,
 html.velina-app salla-advertisement,
 html.velina-app .s-advertisement,
 html.velina-app .announcement-bar,
@@ -93,18 +123,30 @@ html.velina-app .top-announcement,
 html.velina-app .marquee-mode,
 html.velina-app .s-marquee,
 html.velina-app [class*="announcement-bar"],
-html.velina-app .preloader,
-html.velina-app #preloader,
-html.velina-app .s-loader-overlay,
-html.velina-app .page-loader,
-html.velina-app #page-loader,
-html.velina-app .site-preloader,
-html.velina-app .loading-overlay,
 html.velina-app footer,
 html.velina-app .store-footer,
+html.velina-app [class*="store-footer"],
 html.velina-app #footer,
 html.velina-app salla-footer,
-html.velina-app .s-footer {
+html.velina-app .s-footer,
+html.velina-app .s-footer-wrapper {
+  display: none !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  height: 0 !important;
+  max-height: 0 !important;
+  overflow: hidden !important;
+}
+
+/* Hide full-page preloaders ONLY outside Salla modals/dialogs so login spinners stay visible */
+html.velina-app .preloader:not(salla-login-modal *):not(salla-modal *):not(.s-modal *):not([role="dialog"] *),
+html.velina-app #preloader:not(salla-login-modal *):not(salla-modal *):not(.s-modal *):not([role="dialog"] *),
+html.velina-app .s-loader-overlay:not(salla-login-modal *):not(salla-modal *):not(.s-modal *):not([role="dialog"] *),
+html.velina-app .page-loader:not(salla-login-modal *):not(salla-modal *):not(.s-modal *):not([role="dialog"] *),
+html.velina-app #page-loader:not(salla-login-modal *):not(salla-modal *):not(.s-modal *):not([role="dialog"] *),
+html.velina-app .site-preloader:not(salla-login-modal *):not(salla-modal *):not(.s-modal *):not([role="dialog"] *),
+html.velina-app .loading-overlay:not(salla-login-modal *):not(salla-modal *):not(.s-modal *):not([role="dialog"] *) {
   display: none !important;
   visibility: hidden !important;
   opacity: 0 !important;
@@ -216,6 +258,28 @@ html.velina-app.velina-ios a[aria-label*="Apple Pay" i] {
   height: 0 !important;
 }
 
+/* Hide Salla branding / powered-by footers & profile red notification badge flash at document start
+   (preserve accounts.salla.com links & cdn.salla.sa product images) */
+html.velina-app a[href*="salla.sa"],
+html.velina-app a[href*="salla.com"]:not([href*="accounts.salla.com"]),
+html.velina-app [class*="powered-by"],
+html.velina-app [class*="salla-logo"],
+html.velina-app [class*="salla-branding"],
+html.velina-app footer img[src*="salla" i],
+html.velina-app footer svg,
+html.velina-app.velina-profile-page .s-user-menu-unread,
+html.velina-app.velina-profile-page .s-notifications-badge,
+html.velina-app.velina-profile-page [class*="unread-badge"],
+html.velina-app .velina-hidden-branding {
+  display: none !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  height: 0 !important;
+  max-height: 0 !important;
+  overflow: hidden !important;
+}
+
 /* Ensure drawer backdrops remain tappable and modals sit above page layers */
 html.velina-app .mm-wrapper__blocker,
 html.velina-app .mm-ocd__backdrop {
@@ -226,14 +290,39 @@ html.velina-app salla-login-modal,
 html.velina-app salla-modal,
 html.velina-app .s-login-modal,
 html.velina-app .s-modal,
-html.velina-app .s-modal-body,
 html.velina-app [role="dialog"] {
   z-index: 999999 !important;
+}
+
+html.velina-app .s-modal-wrapper,
+html.velina-app .s-modal-body {
+  z-index: 1000000 !important;
 }
 
 html.velina-app salla-login-modal iframe {
   min-height: 480px !important;
   width: 100% !important;
+}
+
+@keyframes velina-spin {
+  to { transform: rotate(360deg); }
+}
+
+#velina-login-spinner {
+  position: fixed !important;
+  top: 50% !important;
+  left: 50% !important;
+  transform: translate(-50%, -50%) !important;
+  z-index: 1000001 !important;
+  width: 44px !important;
+  height: 44px !important;
+  border-radius: 50% !important;
+  border: 3px solid rgba(250, 246, 240, 0.35) !important;
+  border-top-color: #8B725A !important;
+  background: rgba(30, 25, 22, 0.45) !important;
+  box-sizing: border-box !important;
+  pointer-events: none !important;
+  animation: velina-spin 0.75s linear infinite !important;
 }
 ''';
 }

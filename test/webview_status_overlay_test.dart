@@ -40,12 +40,16 @@ void main() {
       );
       expect(ignoreFinder, findsOneWidget);
       expect(tester.widget<IgnorePointer>(ignoreFinder).ignoring, isFalse);
+      // Never renders a top LinearProgressIndicator even while isPageLoading is true
+      expect(cubit.state.isPageLoading, isTrue);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
 
       cubit.onPageCommitVisible(null);
       await tester.pumpAndSettle();
 
       expect(tester.widget<IgnorePointer>(ignoreFinder).ignoring, isTrue);
       expect(find.byType(OfflineScreen), findsNothing);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
     },
   );
 
@@ -140,12 +144,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(navOpacity().opacity, 0.0);
 
-      // Empty Cart: visible
+      // Cart stays visible even if stickyBottomBar(true) fires
       cubit.onPageStarted(WebUri('https://velinaboutiquesa.com/ar/cart'));
       await tester.pumpAndSettle();
       expect(navOpacity().opacity, 1.0);
 
-      // Active Cart with sticky bar: hidden
+      cubit.setStickyBottomActionBar(true);
+      await tester.pumpAndSettle();
+      expect(navOpacity().opacity, 1.0);
+
+      // Non-cart page with sticky purchase bar hides navbar
+      cubit.onPageStarted(WebUri('https://velinaboutiquesa.com/ar/bags'));
       cubit.setStickyBottomActionBar(true);
       await tester.pumpAndSettle();
       expect(navOpacity().opacity, 0.0);

@@ -100,7 +100,7 @@ void main() {
       expect(cubit.state.currentTab, 0);
     });
 
-    test('hides bottom nav on Product URL (/p...), active Cart (stickyBottomBar), and Checkout; stays visible on Home and empty Cart', () {
+    test('hides bottom nav on Product URL (/p...) and Checkout; stays visible on Home and Cart (empty or full)', () {
       // Home: visible
       cubit.onPageStarted(WebUri('https://velinaboutiquesa.com/ar'));
       expect(cubit.state.isProductPage, false);
@@ -113,18 +113,21 @@ void main() {
       expect(cubit.state.isProductPage, true);
       expect(cubit.state.hideBottomNavForPage, true);
 
-      // Navigating to empty /cart resets product/sticky flags -> visible!
+      // Navigating to /cart resets product/sticky flags and NEVER hides navbar even if stickyBottomBar(true) fires
       cubit.onPageStarted(WebUri('https://velinaboutiquesa.com/ar/cart'));
       expect(cubit.state.isProductPage, false);
       expect(cubit.state.hasStickyBottomActionBar, false);
       expect(cubit.state.hideBottomNavForPage, false);
 
-      // Active Cart with items reports stickyBottomBar(true) -> hidden!
+      cubit.setStickyBottomActionBar(true);
+      expect(cubit.state.hasStickyBottomActionBar, false);
+      expect(cubit.state.hideBottomNavForPage, false);
+
+      // Non-cart page with sticky purchase bar still hides navbar
+      cubit.onPageStarted(WebUri('https://velinaboutiquesa.com/ar/bags'));
       cubit.setStickyBottomActionBar(true);
       expect(cubit.state.hasStickyBottomActionBar, true);
       expect(cubit.state.hideBottomNavForPage, true);
-
-      // Clearing items in Cart reports stickyBottomBar(false) -> visible again!
       cubit.setStickyBottomActionBar(false);
       expect(cubit.state.hideBottomNavForPage, false);
 
@@ -232,19 +235,48 @@ void main() {
       expect(cubit.state.canGoBack, false);
       expect(cubit.state.isPageLoading, false);
 
+      // Account tab (3) also clears canGoBack cleanly
+      cubit.updateCanGoBack(true, uri: WebUri('https://velinaboutiquesa.com/ar/bags/p1'));
       cubit.selectTab(3); // Account
       expect(cubit.state.currentTab, 3);
+      expect(cubit.state.canGoBack, false);
       expect(cubit.state.isModalOpen, false);
+      expect(cubit.state.isNavBarVisible, true);
+
+      cubit.updateCanGoBack(true, uri: WebUri('https://velinaboutiquesa.com/ar/bags/p1'));
+      cubit.selectTab(1); // Categories
+      expect(cubit.state.currentTab, 1);
+      expect(cubit.state.canGoBack, false);
     });
 
-    test('updateScroll toggles bottom-nav auto-hide without scroll-to-top state churn', () {
+    test('updateScroll toggles bottom-nav auto-hide on Home and keeps navbar visible on Cart and Profile', () {
+      cubit.onPageLoaded(WebUri('https://velinaboutiquesa.com/ar'));
       cubit.updateScroll(10);
       expect(cubit.state.isNavBarVisible, true);
 
       cubit.updateScroll(120);
       expect(cubit.state.isNavBarVisible, false);
 
-      cubit.updateScroll(80);
+      // Continuing to scroll down updates _lastScrollY so scrolling back up reveals navbar immediately
+      cubit.updateScroll(600);
+      expect(cubit.state.isNavBarVisible, false);
+      cubit.updateScroll(540);
+      expect(cubit.state.isNavBarVisible, true);
+
+      // On Cart (/cart), downward scroll must NEVER hide the navbar.
+      cubit.onPageLoaded(WebUri('https://velinaboutiquesa.com/ar/cart'));
+      cubit.updateScroll(300);
+      expect(cubit.state.isNavBarVisible, true);
+      cubit.updateScroll(700);
+      expect(cubit.state.isNavBarVisible, true);
+
+      // On Profile (/ar/profile), downward scroll and stickyBottomBar must NEVER hide the navbar.
+      cubit.onPageLoaded(WebUri('https://velinaboutiquesa.com/ar/profile'));
+      cubit.setStickyBottomActionBar(true);
+      expect(cubit.state.hideBottomNavForPage, false);
+      cubit.updateScroll(300);
+      expect(cubit.state.isNavBarVisible, true);
+      cubit.updateScroll(700);
       expect(cubit.state.isNavBarVisible, true);
     });
 
@@ -293,16 +325,27 @@ void main() {
       cubit.updateCanGoBack(true, uri: productUri);
       expect(cubit.state.canGoBack, true);
 
-      // Main root tabs force canGoBack = false
+      // Main root tabs (including Home with benign query params) & Blog routes force canGoBack = false
       for (final url in [
+        'https://velinaboutiquesa.com/',
         'https://velinaboutiquesa.com/ar',
         'https://velinaboutiquesa.com/en/',
+        'https://velinaboutiquesa.com/ar?utm_source=app&intended_to=%2Fprofile',
         'https://velinaboutiquesa.com/ar/categories',
+        'https://velinaboutiquesa.com/ar/categories/bags',
+        'https://velinaboutiquesa.com/ar/offers',
         'https://velinaboutiquesa.com/ar/cart',
-        'https://velinaboutiquesa.com/en/cart',
+        'https://velinaboutiquesa.com/en/cart/summary',
         'https://velinaboutiquesa.com/ar/login',
         'https://velinaboutiquesa.com/ar/profile',
+        'https://velinaboutiquesa.com/ar/profile/edit',
+        'https://velinaboutiquesa.com/ar/orders',
+        'https://velinaboutiquesa.com/ar/wishlist',
         'https://velinaboutiquesa.com/ar/search?q=bag',
+        'https://velinaboutiquesa.com/blog',
+        'https://velinaboutiquesa.com/ar/blog',
+        'https://velinaboutiquesa.com/en/blog/',
+        'https://velinaboutiquesa.com/ar/blog/velina-guide',
       ]) {
         cubit.onPageLoaded(productUri);
         cubit.updateCanGoBack(true, uri: productUri);
@@ -314,6 +357,44 @@ void main() {
         cubit.updateCanGoBack(true, uri: tabUri);
         expect(cubit.state.canGoBack, false, reason: 'Failed override for $url');
       }
+
+      // Home with explicit search/filter/pagination query params allows Back
+      for (final navUrl in [
+        'https://velinaboutiquesa.com/ar?q=bag',
+        'https://velinaboutiquesa.com/ar?page=2',
+        'https://velinaboutiquesa.com/ar?category=12',
+        'https://velinaboutiquesa.com/ar?brand=fendi',
+      ]) {
+        expect(
+          WebviewSettings.isMainTabUrl(WebUri(navUrl)),
+          isFalse,
+          reason: 'Expected $navUrl to allow Back',
+        );
+      }
+
+      // Salla /account/profile routes map to Account tab (3) and suppress Back
+      for (final accountUrl in [
+        'https://velinaboutiquesa.com/ar/account/profile',
+        'https://velinaboutiquesa.com/en/account/profile',
+      ]) {
+        final accountUri = WebUri(accountUrl);
+        expect(
+          WebViewCubit.tabIndexForUri(accountUri),
+          3,
+          reason: 'Expected tab 3 for $accountUrl',
+        );
+        expect(
+          WebviewSettings.isMainTabUrl(accountUri),
+          isTrue,
+          reason: 'Expected isMainTabUrl true for $accountUrl',
+        );
+      }
+
+      // Blog does not alter tabIndexForUri
+      expect(
+        WebViewCubit.tabIndexForUri(WebUri('https://velinaboutiquesa.com/ar/blog')),
+        0,
+      );
     });
 
     group('handleReceivedError', () {
