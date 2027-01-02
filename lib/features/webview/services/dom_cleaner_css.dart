@@ -4,6 +4,79 @@
 class DomCleanerCss {
   const DomCleanerCss._();
 
+  /// Zero-flash static hiding CSS injected directly onto `document.documentElement`
+  /// as `<style id="velina-early-hide">` at `AT_DOCUMENT_START` (before `<head>`
+  /// or `<body>` finishes parsing).
+  ///
+  /// Intentionally unscoped by `html.velina-app` so React/TanStack hydration
+  /// resetting `<html class>` can never cause a 1-frame flash of the floating
+  /// WhatsApp widget, store footer, or mobile bottom bar.
+  /// SAFEGUARD: Never uses a blanket footer selector so modal/dialog footers
+  /// remain intact.
+  static const String earlyHideCss = r'''
+/* Floating WhatsApp ("تواصل معنا" / Moatmt / Aali) & chat widgets */
+#moatmt-whatsapp-widget-host,
+#moatmt_chat_widget,
+#moatmt-widget-send-button,
+#moatmt-widget-send-button-no-text,
+.moatmt-chat-box,
+moatmt-widget-host,
+[id*="moatmt"],
+[class*="moatmt"],
+.wa-widget,
+.wa-widget-outer,
+a.wa-widget,
+.wa-floating,
+#wa-widget-send-button,
+.whatsapp-widget,
+.floating-whatsapp,
+salla-chat-widget,
+.salla-chat-widget,
+salla-floating-button,
+[id^="gb-widget"],
+#tidio-chat,
+#tidio-chat-iframe,
+#crisp-chatbox,
+.crisp-client,
+#intercom-container,
+.intercom-lightweight-app,
+[id*="tawk"],
+[class*="tawk-"],
+.velina-hidden-float,
+/* Website store footer (targeted — never hides modal/dialog footers) */
+footer.store-footer,
+#app > footer.store-footer,
+.store-footer:not(salla-modal *):not(.modal *):not(.s-modal *):not([role="dialog"] *),
+.store-footer__inner:not(salla-modal *):not(.modal *):not(.s-modal *):not([role="dialog"] *),
+[class*="store-footer"]:not(salla-modal *):not(.modal *):not(.s-modal *):not([role="dialog"] *),
+#footer,
+salla-footer,
+.s-footer:not(salla-modal *):not(.modal *):not(.s-modal *):not([role="dialog"] *),
+.s-footer-wrapper:not(salla-modal *):not(.modal *):not(.s-modal *):not([role="dialog"] *),
+.velina-hidden-footer,
+/* Salla built-in mobile bottom bar */
+footer.mobile-nav-outer,
+#app > footer.mobile-nav-outer,
+.mobile-nav-outer,
+.mobile-nav-inner,
+#mobile-nav,
+.mobile-nav,
+.s-bottom-nav,
+salla-bottom-nav {
+  display: none !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  min-height: 0 !important;
+  max-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+''';
+
   static const String css = r'''
 /* Core layout & native scroll hygiene */
 html.velina-app,
@@ -138,7 +211,7 @@ html.velina-app .velina-hidden-drawer-close {
 }
 
 /* Hide web bottom nav, closed user-menu dropdown flash, announcement/marquee bars & site footers at document start.
-   Targeted strictly to site/store footers & mobile bottom nav — NEVER uses blanket `footer` so modal/dialog footers stay intact. */
+   Targeted strictly to site/store footers & mobile bottom nav — NEVER uses blanket footer selector so modal/dialog footers stay intact. */
 html.velina-app #mobile-nav,
 html.velina-app .mobile-nav,
 html.velina-app .mobile-nav-inner,
@@ -255,10 +328,14 @@ html.velina-app .velina-fixed-tabs > * {
 /* Hide floating WhatsApp / chat / customer-service widget containers */
 html.velina-app salla-chat-widget,
 html.velina-app .salla-chat-widget,
+html.velina-app .wa-widget,
+html.velina-app .wa-widget-outer,
+html.velina-app a.wa-widget,
 html.velina-app #wa-widget-send-button,
 html.velina-app .whatsapp-widget,
 html.velina-app .floating-whatsapp,
 html.velina-app .wa-floating,
+html.velina-app #moatmt-whatsapp-widget-host,
 html.velina-app [id*="moatmt"],
 html.velina-app [class*="moatmt"],
 html.velina-app [id*="widget-host"],
@@ -266,7 +343,9 @@ html.velina-app [class*="widget-host"],
 html.velina-app moatmt-widget-host,
 html.velina-app #moatmt_chat_widget,
 html.velina-app #moatmt-widget-send-button,
+html.velina-app #moatmt-widget-send-button-no-text,
 html.velina-app .moatmt-chat-box,
+html.velina-app [id^="gb-widget"],
 html.velina-app [id*="tawk"],
 html.velina-app [class*="tawk-"],
 html.velina-app #crisp-chatbox,
@@ -274,6 +353,7 @@ html.velina-app .crisp-client,
 html.velina-app #intercom-container,
 html.velina-app .intercom-lightweight-app,
 html.velina-app #tidio-chat,
+html.velina-app #tidio-chat-iframe,
 html.velina-app .velina-hidden-float {
   display: none !important;
   visibility: hidden !important;

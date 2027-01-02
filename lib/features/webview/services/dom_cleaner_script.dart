@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'dom_cleaner_css.dart';
 
 /// Clean, host-scoped DOM cleaner, sticky bottom-bar detector, prefetching
@@ -8,14 +10,23 @@ import 'dom_cleaner_css.dart';
 class DomCleanerScript {
   const DomCleanerScript._();
 
+  /// Encodes a Dart string into a guaranteed-valid JavaScript string literal
+  /// (safe against backticks, quotes, backslashes, `</script`, and line
+  /// separators).
+  static String _jsStringLiteral(String value) => jsonEncode(value)
+      .replaceAll('\u2028', r'\u2028')
+      .replaceAll('\u2029', r'\u2029')
+      .replaceAll('</', r'<\/');
+
   /// Default logical pixel clearance reserved for the floating native bottom
   /// navigation bar before Flutter supplies the exact device-measured value.
   static const double defaultNavClearancePx = 92.0;
 
-  /// Builds the `AT_DOCUMENT_START` script (`forMainFrameOnly: true`) to mark
-  /// root classes, set `--velina-nav-clearance`, guard against React/SPA
-  /// hydration wiping `<html class>` or `<style id="velina-clean-style">`, and
-  /// inject [DomCleanerCss.css] before first paint.
+  /// Builds the `AT_DOCUMENT_START` script (`forMainFrameOnly: true`) to inject
+  /// `<style id="velina-early-hide">` directly onto `document.documentElement`
+  /// before first paint, mark root classes, set `--velina-nav-clearance`, guard
+  /// against React/SPA hydration wiping `<html class>` or `<head>` styles, and
+  /// immediately suppress dynamically-injected WhatsApp/footer nodes.
   static String buildStartScript({
     double navClearancePx = defaultNavClearancePx,
     bool hasNativeBottomNav = true,
@@ -23,9 +34,12 @@ class DomCleanerScript {
     final safeClearance = navClearancePx.clamp(0.0, 260.0).toDouble();
     final clearanceNum = safeClearance.toStringAsFixed(1);
     final hasNavLiteral = hasNativeBottomNav ? 'true' : 'false';
+    final earlyHideCssLiteral = _jsStringLiteral(DomCleanerCss.earlyHideCss);
+    final cleanCssLiteral = _jsStringLiteral(DomCleanerCss.css);
     return '''
 (function() {
   try {
+    if (window.self !== window.top) return;
     var host = (window.location && window.location.hostname || '').toLowerCase();
     var isStore = host === 'velinaboutiquesa.com' || host.endsWith('.velinaboutiquesa.com');
     if (!isStore) return;
@@ -39,7 +53,26 @@ class DomCleanerScript {
 
     window.__velinaHasNativeNav = $hasNavLiteral;
     window.__velinaNavClearancePx = $clearanceNum;
-    window.__velinaCleanCss = `${DomCleanerCss.css}`;
+    window.__velinaEarlyHideCss = $earlyHideCssLiteral;
+    window.__velinaCleanCss = $cleanCssLiteral;
+
+    /* Inject unscoped early-hide stylesheet directly on documentElement BEFORE
+       <head> or <body> finishes parsing so WhatsApp pill, store footer, and
+       mobile bottom bar never paint even a single frame. */
+    function ensureEarlyHideStyle() {
+      var d = document.documentElement;
+      if (!d) return;
+      var early = document.getElementById('velina-early-hide');
+      if (!early) {
+        early = document.createElement('style');
+        early.id = 'velina-early-hide';
+        early.textContent = window.__velinaEarlyHideCss || '';
+        d.appendChild(early);
+      } else if (early.parentNode !== d) {
+        d.appendChild(early);
+      }
+    }
+    ensureEarlyHideStyle();
 
     var inRootEnsure = false;
     function applyRouteClasses() {
@@ -70,6 +103,7 @@ class DomCleanerScript {
       try {
         var d = document.documentElement;
         if (!d) return;
+        ensureEarlyHideStyle();
         if (!d.classList.contains('velina-app')) d.classList.add('velina-app');
         if (isIos && !d.classList.contains('velina-ios')) d.classList.add('velina-ios');
 
@@ -137,6 +171,72 @@ class DomCleanerScript {
       }
     }
 
+    /* Early microtask MutationObserver at AT_DOCUMENT_START: immediately hide
+       dynamically-injected WhatsApp widgets (Moatmt Shadow DOM / Aali .wa-widget),
+       store footers, and mobile bottom bars before the browser paints a frame. */
+    if (!window.__velinaEarlyObserver && typeof MutationObserver === 'function') {
+      window.__velinaEarlyObserver = true;
+      var MODAL_SKIP = 'salla-modal, salla-login-modal, .modal, .s-modal, [role="dialog"], [aria-modal="true"]';
+      function hideEarlyNode(el) {
+        if (!el || el.nodeType !== 1) return;
+        if (el.closest && el.closest(MODAL_SKIP)) return;
+        el.style.setProperty('display', 'none', 'important');
+        el.style.setProperty('visibility', 'hidden', 'important');
+        el.style.setProperty('opacity', '0', 'important');
+        el.style.setProperty('pointer-events', 'none', 'important');
+        if (el.shadowRoot) {
+          var inner = el.shadowRoot.querySelectorAll('#moatmt_chat_widget, #moatmt-widget-send-button, #moatmt-widget-send-button-no-text, .moatmt-chat-box');
+          for (var s = 0; s < inner.length; s++) {
+            inner[s].style.setProperty('display', 'none', 'important');
+          }
+        }
+      }
+      function inspectEarlyNode(node) {
+        if (!node || node.nodeType !== 1) return;
+        var tag = (node.tagName || '').toLowerCase();
+        var id = (node.id || '').toLowerCase();
+        var cls = typeof node.className === 'string' ? node.className.toLowerCase() : '';
+        if (id === 'moatmt-whatsapp-widget-host' ||
+            id.indexOf('moatmt') !== -1 ||
+            cls.indexOf('moatmt') !== -1 ||
+            tag.indexOf('moatmt') !== -1 ||
+            tag === 'salla-chat-widget' ||
+            tag === 'salla-floating-button' ||
+            tag === 'salla-footer' ||
+            tag === 'salla-bottom-nav' ||
+            (node.classList && (
+              node.classList.contains('wa-widget') ||
+              node.classList.contains('wa-widget-outer') ||
+              node.classList.contains('whatsapp-widget') ||
+              node.classList.contains('floating-whatsapp') ||
+              node.classList.contains('wa-floating') ||
+              node.classList.contains('store-footer') ||
+              node.classList.contains('mobile-nav-outer') ||
+              node.classList.contains('mobile-nav-inner')
+            ))) {
+          hideEarlyNode(node);
+          return;
+        }
+        if (node.querySelectorAll && tag !== 'script' && tag !== 'style' && tag !== 'link' && tag !== 'meta') {
+          var nested = node.querySelectorAll(
+            '#moatmt-whatsapp-widget-host, [id*="moatmt"], .wa-widget, .wa-widget-outer, footer.store-footer, footer.mobile-nav-outer, .mobile-nav-inner, salla-chat-widget, salla-floating-button'
+          );
+          for (var j = 0; j < nested.length; j++) {
+            hideEarlyNode(nested[j]);
+          }
+        }
+      }
+      new MutationObserver(function(muts) {
+        for (var i = 0; i < muts.length; i++) {
+          var added = muts[i].addedNodes;
+          if (!added || !added.length) continue;
+          for (var k = 0; k < added.length; k++) {
+            inspectEarlyNode(added[k]);
+          }
+        }
+      }).observe(docEl, { childList: true, subtree: true });
+    }
+
     /* Warm DNS/TLS connections for Salla core CDNs once per document */
     if (!window.__velinaPreconnectInit) {
       window.__velinaPreconnectInit = true;
@@ -175,6 +275,7 @@ class DomCleanerScript {
   static const String endScript = r'''
 (function() {
   try {
+    if (window.self !== window.top) return;
     var host = (window.location && window.location.hostname || '').toLowerCase();
     var isStore = host === 'velinaboutiquesa.com' || host.endsWith('.velinaboutiquesa.com');
     if (!isStore) return;
@@ -666,19 +767,31 @@ class DomCleanerScript {
       var id = (el.id || '').toLowerCase();
       var cls = typeof el.className === 'string' ? el.className.toLowerCase() : '';
       if (tag === 'main' || tag === 'header' || tag === 'body' || tag === 'html' || id === 'app') return false;
-      if (id.indexOf('moatmt') !== -1 || cls.indexOf('moatmt') !== -1 ||
+      if (id === 'moatmt-whatsapp-widget-host' ||
+          id.indexOf('moatmt') !== -1 || cls.indexOf('moatmt') !== -1 ||
           tag.indexOf('moatmt') !== -1 || tag.indexOf('widget-host') !== -1 ||
-          id.indexOf('widget-host') !== -1 || cls.indexOf('widget-host') !== -1) {
+          id.indexOf('widget-host') !== -1 || cls.indexOf('widget-host') !== -1 ||
+          (el.classList && (
+            el.classList.contains('wa-widget') ||
+            el.classList.contains('wa-widget-outer') ||
+            el.classList.contains('whatsapp-widget') ||
+            el.classList.contains('floating-whatsapp') ||
+            el.classList.contains('wa-floating')
+          ))) {
         return true;
       }
-      return !!(el.shadowRoot && el.shadowRoot.querySelector('#moatmt_chat_widget, #moatmt-widget-send-button, .moatmt-chat-box'));
+      return !!(el.shadowRoot && el.shadowRoot.querySelector('#moatmt_chat_widget, #moatmt-widget-send-button, #moatmt-widget-send-button-no-text, .moatmt-chat-box'));
     }
 
     function markHiddenFloat(el) {
       if (!el || !el.classList) return;
       el.classList.add('velina-hidden-float');
+      el.style.setProperty('display', 'none', 'important');
+      el.style.setProperty('visibility', 'hidden', 'important');
+      el.style.setProperty('opacity', '0', 'important');
+      el.style.setProperty('pointer-events', 'none', 'important');
       if (el.shadowRoot) {
-        var inner = el.shadowRoot.querySelectorAll('#moatmt_chat_widget, #moatmt-widget-send-button, .moatmt-chat-box');
+        var inner = el.shadowRoot.querySelectorAll('#moatmt_chat_widget, #moatmt-widget-send-button, #moatmt-widget-send-button-no-text, .moatmt-chat-box');
         for (var i = 0; i < inner.length; i++) {
           inner[i].style.setProperty('display', 'none', 'important');
         }
@@ -690,6 +803,15 @@ class DomCleanerScript {
       var kids = document.body.children;
       for (var k = 0; k < kids.length; k++) {
         if (isFloatingContactWidget(kids[k])) markHiddenFloat(kids[k]);
+      }
+
+      var knownFloats = document.querySelectorAll(
+        '#moatmt-whatsapp-widget-host, .wa-widget, .wa-widget-outer, salla-chat-widget, salla-floating-button'
+      );
+      for (var f = 0; f < knownFloats.length; f++) {
+        if (!knownFloats[f].closest('salla-modal, salla-login-modal, .modal, .s-modal, [role="dialog"], [aria-modal="true"]')) {
+          markHiddenFloat(knownFloats[f]);
+        }
       }
 
       var links = document.querySelectorAll(

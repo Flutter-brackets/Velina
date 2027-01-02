@@ -33,11 +33,11 @@ class WebviewScripts {
     ]);
   }
 
-  /// Updates `--velina-nav-clearance` inside a live WebView document and
-  /// re-syncs the lifted cart checkout card immediately.
+  /// Updates `--velina-nav-clearance` inside a live Velina storefront main
+  /// frame and re-syncs the lifted cart checkout card immediately.
   static String setNavClearanceJs(double navClearancePx) {
     final px = navClearancePx.clamp(0.0, 260.0).toStringAsFixed(1);
-    return '(function(){try{if(typeof window.__velinaSetNavClearance==="function"){window.__velinaSetNavClearance($px);}else if(document.documentElement){window.__velinaNavClearancePx=$px;document.documentElement.style.setProperty("--velina-nav-clearance","${px}px");}}catch(e){}})();';
+    return '(function(){try{if(window.self!==window.top)return;var h=(window.location&&window.location.hostname||"").toLowerCase();if(h!=="velinaboutiquesa.com"&&!h.endsWith(".velinaboutiquesa.com"))return;if(typeof window.__velinaSetNavClearance==="function"){window.__velinaSetNavClearance($px);}else if(document.documentElement){window.__velinaNavClearancePx=$px;document.documentElement.style.setProperty("--velina-nav-clearance","${px}px");}}catch(e){}})();';
   }
 
   /// Self-contained trigger for Salla's native categories drawer.

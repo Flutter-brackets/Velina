@@ -95,6 +95,26 @@ void main() {
       expect(css, contains('html.velina-app .mobile-nav-outer'));
       expect(css, contains('html.velina-app .mobile-nav-inner'));
       expect(css, contains('html.velina-app .velina-hidden-footer'));
+      expect(css, isNot(contains('`')));
+    });
+
+    test('earlyHideCss hides WhatsApp widgets, store footer, and mobile nav at 0ms without blanket footer selector', () {
+      const early = DomCleanerCss.earlyHideCss;
+      expect(early, contains('#moatmt-whatsapp-widget-host'));
+      expect(early, contains('#moatmt_chat_widget'));
+      expect(early, contains('#moatmt-widget-send-button'));
+      expect(early, contains('.wa-widget'));
+      expect(early, contains('.wa-widget-outer'));
+      expect(early, contains('footer.store-footer'));
+      expect(early, contains('footer.mobile-nav-outer'));
+      expect(early, contains('.mobile-nav-outer'));
+      expect(early, contains('.mobile-nav-inner'));
+      expect(early, contains('display: none !important;'));
+      expect(early, contains('visibility: hidden !important;'));
+      expect(early, contains('opacity: 0 !important;'));
+      expect(early, contains('pointer-events: none !important;'));
+      expect(early, isNot(contains('\nfooter,')));
+      expect(early, isNot(contains('`')));
     });
 
     test('scopes loader hiding outside Salla modals and styles centered login spinner', () {
@@ -342,12 +362,21 @@ void main() {
       expect(end, isNot(contains("querySelectorAll('*')")));
     });
 
-    test('buildStartScript & setNavClearanceJs inject exact clearance and hydration guards', () {
+    test('buildStartScript & setNavClearanceJs inject exact clearance, early-hide style, iframe guards, and safe JSON-encoded CSS', () {
       final phoneScripts = WebviewScripts.buildInitialUserScripts(
         navClearancePx: 104.0,
         hasNativeBottomNav: true,
       );
       expect(phoneScripts.length, 2);
+      expect(phoneScripts[0].forMainFrameOnly, isTrue);
+      expect(phoneScripts[1].forMainFrameOnly, isTrue);
+      expect(phoneScripts[0].source, contains('if (window.self !== window.top) return;'));
+      expect(phoneScripts[1].source, contains('if (window.self !== window.top) return;'));
+      expect(phoneScripts[0].source, contains('velina-early-hide'));
+      expect(phoneScripts[0].source, contains('__velinaEarlyObserver'));
+      expect(phoneScripts[0].source, contains('moatmt-whatsapp-widget-host'));
+      expect(phoneScripts[0].source, contains('wa-widget-outer'));
+      expect(phoneScripts[0].source, isNot(contains('`')));
       expect(phoneScripts[0].source, contains('window.__velinaNavClearancePx = 104.0;'));
       expect(phoneScripts[0].source, contains('window.__velinaHasNativeNav = true;'));
       expect(phoneScripts[0].source, contains('--velina-nav-clearance'));
@@ -362,6 +391,8 @@ void main() {
       expect(productScripts[0].source, contains('window.__velinaNavClearancePx = 0.0;'));
 
       final syncJs = WebviewScripts.setNavClearanceJs(117.3);
+      expect(syncJs, contains('window.self!==window.top'));
+      expect(syncJs, contains('velinaboutiquesa.com'));
       expect(syncJs, contains('__velinaSetNavClearance(117.3)'));
       expect(syncJs, contains('117.3px'));
     });
