@@ -75,8 +75,7 @@ class _CustomBottomNavState extends State<CustomBottomNav> {
     final hMargin = r.bottomNavHorizontalMargin;
     final leftMargin = math.max(hMargin, viewPadding.left + 8.0);
     final rightMargin = math.max(hMargin, viewPadding.right + 8.0);
-    final baseBottomGap = r.isTablet ? 18.0 : r.s(12.0, min: 10.0, max: 16.0);
-    final bottomMargin = viewPadding.bottom + baseBottomGap;
+    final bottomMargin = Responsive.bottomNavBottomMargin(viewPadding.bottom);
 
     return GlassNavbarDecoration(
       height: barHeight,

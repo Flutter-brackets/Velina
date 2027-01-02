@@ -167,12 +167,16 @@ class Responsive {
     DeviceClass.largeTablet => 24.0,
   };
 
+  /// Bottom outer margin for the floating `CustomBottomNav`:
+  /// - `bottomSafeInset + 6.0` on gesture-nav Android / notched iOS (`> 0`),
+  /// - `12.0` on 3-button Android / devices with no bottom safe inset (`== 0`).
+  static double bottomNavBottomMargin(double bottomSafeInset) =>
+      bottomSafeInset > 0 ? bottomSafeInset + 6.0 : 12.0;
+
   /// Exact vertical logical pixels occupied by the floating `CustomBottomNav`
-  /// from the bottom edge of the viewport (pill height + bottom gap + safe area).
-  double bottomNavClearance(double bottomSafeInset) {
-    final baseBottomGap = isTablet ? 18.0 : s(12.0, min: 10.0, max: 16.0);
-    return bottomNavHeight + baseBottomGap + bottomSafeInset;
-  }
+  /// from the bottom edge of the viewport (pill height + bottom margin).
+  double bottomNavClearance(double bottomSafeInset) =>
+      bottomNavHeight + bottomNavBottomMargin(bottomSafeInset);
 
   /// Clamps system accessibility [TextScaler] to `0.85–1.15` for nav bars,
   /// buttons, and compact headers using granular `MediaQuery.textScalerOf`.

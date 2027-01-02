@@ -399,13 +399,16 @@ void main() {
 
     test('Responsive.bottomNavClearance computes exact logical px across phones and tablets', () {
       const iphone = Responsive(Size(390, 844));
-      expect(iphone.bottomNavClearance(34.0), closeTo(58.0 + 12.0 + 34.0, 0.01));
+      expect(iphone.bottomNavClearance(34.0), closeTo(58.0 + 34.0 + 6.0, 0.01));
 
-      const android3Btn = Responsive(Size(360, 800));
-      expect(android3Btn.bottomNavClearance(48.0), greaterThan(115.0));
+      const androidGesture = Responsive(Size(360, 800));
+      expect(androidGesture.bottomNavClearance(24.0), closeTo(58.0 + 24.0 + 6.0, 0.01));
+
+      const androidNoInset = Responsive(Size(360, 800));
+      expect(androidNoInset.bottomNavClearance(0.0), closeTo(58.0 + 12.0, 0.01));
 
       const ipad = Responsive(Size(768, 1024));
-      expect(ipad.bottomNavClearance(20.0), closeTo(64.0 + 18.0 + 20.0, 0.01));
+      expect(ipad.bottomNavClearance(20.0), closeTo(64.0 + 20.0 + 6.0, 0.01));
     });
   });
 }
