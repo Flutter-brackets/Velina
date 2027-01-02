@@ -11,7 +11,6 @@ import '../../core/theme/app_theme.dart';
 import '../../core/widgets/powered_by_hout.dart';
 import '../onboarding/onboarding_screen.dart';
 import '../webview/main_webview_screen.dart';
-import '../webview/services/webview_prewarmer.dart';
 import 'widgets/splash_monogram_section.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -34,7 +33,6 @@ class _SplashScreenState extends State<SplashScreen>
   @override
   void initState() {
     super.initState();
-    unawaited(WebviewPrewarmer.instance.warmUp());
     _onboardingDoneFuture = SharedPreferences.getInstance().then(
       (prefs) => prefs.getBool(AppStrings.keyOnboardingCompleted) ?? false,
     );

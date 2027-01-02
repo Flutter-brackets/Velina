@@ -217,7 +217,12 @@ class DomCleanerScript {
           hideEarlyNode(node);
           return;
         }
-        if (node.querySelectorAll && tag !== 'script' && tag !== 'style' && tag !== 'link' && tag !== 'meta') {
+        if (node.firstElementChild && node.querySelectorAll &&
+            tag !== 'script' && tag !== 'style' && tag !== 'link' && tag !== 'meta' &&
+            tag !== 'span' && tag !== 'a' && tag !== 'i' && tag !== 'svg' &&
+            tag !== 'img' && tag !== 'p' && tag !== 'li' && tag !== 'path' &&
+            tag !== 'source' && tag !== 'picture' && tag !== 'input' &&
+            tag !== 'button' && tag !== 'label') {
           var nested = node.querySelectorAll(
             '#moatmt-whatsapp-widget-host, [id*="moatmt"], .wa-widget, .wa-widget-outer, footer.store-footer, footer.mobile-nav-outer, .mobile-nav-inner, salla-chat-widget, salla-floating-button'
           );
@@ -243,7 +248,10 @@ class DomCleanerScript {
       var cdnOrigins = [
         'https://cdn.salla.sa',
         'https://cdn.assets.salla.network',
+        'https://cdn.salla.cloud',
+        'https://cdn.themes.salla.network',
         'https://cdn.files.salla.network',
+        'https://fonts.gstatic.com',
         'https://accounts.salla.com'
       ];
       var headTarget = document.head || docEl;
@@ -582,18 +590,24 @@ class DomCleanerScript {
       }
     }
 
+    var checkedBrandingNodes = typeof WeakSet === 'function' ? new WeakSet() : null;
     function hideSallaBranding() {
       var nodes = document.querySelectorAll(
         'a[href*="salla.sa"], a[href*="salla.com"]:not([href*="accounts.salla.com"]), [class*="powered-by"], [class*="salla-logo"]'
       );
       for (var i = 0; i < nodes.length; i++) {
-        if (!nodes[i].closest('header, nav, main form, salla-modal, salla-login-modal, salla-product-card, [role="dialog"]')) {
-          nodes[i].classList.add('velina-hidden-branding');
+        var n = nodes[i];
+        if (checkedBrandingNodes && checkedBrandingNodes.has(n)) continue;
+        if (checkedBrandingNodes) checkedBrandingNodes.add(n);
+        if (!n.closest('header, nav, main form, salla-modal, salla-login-modal, salla-product-card, [role="dialog"]')) {
+          n.classList.add('velina-hidden-branding');
         }
       }
-      var boxes = document.querySelectorAll('footer, [class*="footer"], [class*="powered"], [class*="copyright"], p, span, small');
+      var boxes = document.querySelectorAll('[class*="footer"], [class*="powered"], [class*="copyright"]');
       for (var j = 0; j < boxes.length; j++) {
         var box = boxes[j];
+        if (checkedBrandingNodes && checkedBrandingNodes.has(box)) continue;
+        if (checkedBrandingNodes) checkedBrandingNodes.add(box);
         if (box.closest('header, nav, form, salla-modal, salla-login-modal, salla-product-card, [role="dialog"]')) continue;
         if (box.querySelector('main, header, nav, form, input, #app, salla-product-card')) continue;
         var txt = (box.textContent || '').trim();
@@ -1277,6 +1291,7 @@ class DomCleanerScript {
     var lastDrawer = null;
     var lastModal = null;
     var syncTimer = null;
+    var lastHeavyScanAt = 0;
 
     function runSync(force) {
       if (typeof window.__velinaEnsureRoot === 'function') {
@@ -1288,9 +1303,14 @@ class DomCleanerScript {
       dockCartCheckoutBar();
       hideMobileDrawerCloseButton();
       hideFloatingClutter();
-      hideCornerScrollTopButton();
-      hideSallaBranding();
-      fixHorizontalTabs();
+
+      var nowMs = Date.now();
+      if (force || nowMs - lastHeavyScanAt >= 600) {
+        lastHeavyScanAt = nowMs;
+        hideCornerScrollTopButton();
+        hideSallaBranding();
+        fixHorizontalTabs();
+      }
       syncConfirmedLanguage();
 
       var drawerOpen = isDrawerOpen();
@@ -1318,7 +1338,11 @@ class DomCleanerScript {
       if (syncTimer) clearTimeout(syncTimer);
       syncTimer = setTimeout(function() {
         syncTimer = null;
-        runSync(false);
+        if (typeof window.requestAnimationFrame === 'function') {
+          window.requestAnimationFrame(function() { runSync(false); });
+        } else {
+          runSync(false);
+        }
       }, delayMs || 120);
     }
 

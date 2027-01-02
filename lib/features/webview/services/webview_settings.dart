@@ -88,7 +88,8 @@ class WebviewSettings {
       allowFileAccess: false,
       allowContentAccess: false,
       safeBrowsingEnabled: true,
-      useShouldInterceptRequest: false,
+      useShouldInterceptRequest:
+          (platform ?? defaultTargetPlatform) == TargetPlatform.android,
       rendererPriorityPolicy: RendererPriorityPolicy(
         rendererRequestedPriority: RendererPriority.RENDERER_PRIORITY_IMPORTANT,
         waivedWhenNotVisible: false,
@@ -131,6 +132,7 @@ class WebviewSettings {
       platform: platform,
     );
     settings.useShouldOverrideUrlLoading = false;
+    settings.useShouldInterceptRequest = false;
     return settings;
   }
 
@@ -379,18 +381,14 @@ class WebviewSettings {
           (host.isNotEmpty && !AppUrls.isStoreHost(host));
       if (isCheckoutOrExternal) return;
 
-      final htmlLang = (await controller.evaluateJavascript(
-        source: '(document.documentElement.lang || "").toLowerCase()',
-      ))?.toString().trim();
-
-      final htmlDir = (await controller.evaluateJavascript(
-        source: '(document.documentElement.dir || "").toLowerCase()',
-      ))?.toString().trim();
-
-      final cartRes = await controller.evaluateJavascript(
+      final raw = await controller.evaluateJavascript(
         source:
-            'document.querySelector(".cart-badge, .badge--count, [data-cart-count]")?.textContent || "0"',
+            '(function(){try{var d=document.documentElement;var el=document.querySelector(".cart-badge, .badge--count, [data-cart-count]");return{lang:(d&&d.lang?d.lang:"").toLowerCase(),dir:(d&&d.dir?d.dir:"").toLowerCase(),cart:el&&el.textContent?el.textContent:"0"};}catch(e){return null;}})()',
       );
+      if (raw is! Map) return;
+      final htmlLang = raw['lang']?.toString().trim();
+      final htmlDir = raw['dir']?.toString().trim();
+      final cartRes = raw['cart'];
       final digits =
           cartRes?.toString().replaceAll(RegExp(r'[^0-9]'), '') ?? '0';
       await onUpdate(

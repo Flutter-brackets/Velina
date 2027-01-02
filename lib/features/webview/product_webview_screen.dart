@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
+import '../../core/cache/webview_asset_cache.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_strings.dart';
 import '../../core/constants/app_urls.dart';
@@ -358,6 +360,10 @@ class _ProductWebViewScreenState extends State<ProductWebViewScreen> {
                       );
                     },
                     shouldOverrideUrlLoading: _handleShouldOverrideUrlLoading,
+                    shouldInterceptRequest:
+                        defaultTargetPlatform == TargetPlatform.android
+                        ? WebviewAssetCache.instance.shouldInterceptRequest
+                        : null,
                     onCreateWindow: _handleCreateWindow,
                     onLoadStart: (_, uri) {
                       if (uri != null) _currentUri = uri;

@@ -1,8 +1,12 @@
+import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import '../../../core/cache/webview_asset_cache.dart';
 import '../../../core/constants/app_urls.dart';
 import '../../../core/responsive/breakpoints.dart';
+import '../../../core/responsive/responsive.dart';
+import 'dom_cleaner_script.dart';
 import 'url_handler_service.dart';
 import 'webview_scripts.dart';
 import 'webview_settings.dart';
@@ -57,9 +61,14 @@ class WebviewPrewarmer {
     _isStarting = true;
     HeadlessInAppWebView? headless;
     try {
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        unawaited(WebviewAssetCache.instance.ensureInitialized());
+      }
+      if (_claimed) return;
       final targetSize = initialSize ?? _resolveInitialSize();
       final resolvedIsTablet =
           isTablet ?? Breakpoints.isTabletShortestSide(targetSize.shortestSide);
+      final navClearancePx = _resolveInitialNavClearance(targetSize);
       headless = HeadlessInAppWebView(
         initialSize: targetSize,
         initialUrlRequest: URLRequest(
@@ -67,9 +76,15 @@ class WebviewPrewarmer {
           cachePolicy: URLRequestCachePolicy.USE_PROTOCOL_CACHE_POLICY,
         ),
         initialSettings: WebviewSettings.build(isTablet: resolvedIsTablet),
-        initialUserScripts: WebviewScripts.initialUserScripts,
+        initialUserScripts: WebviewScripts.buildInitialUserScripts(
+          navClearancePx: navClearancePx,
+          hasNativeBottomNav: true,
+        ),
         shouldOverrideUrlLoading: (_, action) =>
             UrlHandlerService.handleUrl(action),
+        shouldInterceptRequest: defaultTargetPlatform == TargetPlatform.android
+            ? WebviewAssetCache.instance.shouldInterceptRequest
+            : null,
         onPageCommitVisible: (_, uri) {
           _hasCommittedVisible = true;
           if (uri != null) _lastUri = uri;
@@ -86,10 +101,11 @@ class WebviewPrewarmer {
         },
       );
 
+      if (_claimed) return;
       _headless = headless;
       await headless.run();
 
-      // If the visible WebView mounted before headless.run() completed,
+      // If the visible WebView mounted while headless.run() was in flight,
       // dispose the unused headless WebView so native memory is not leaked.
       if (_claimed && identical(_headless, headless)) {
         _headless = null;
@@ -145,6 +161,15 @@ class WebviewPrewarmer {
       }
     }
     return const Size(390.0, 844.0);
+  }
+
+  double _resolveInitialNavClearance(Size logicalSize) {
+    final views = PlatformDispatcher.instance.views;
+    if (views.isEmpty) return DomCleanerScript.defaultNavClearancePx;
+    final view = views.first;
+    final dpr = view.devicePixelRatio > 0 ? view.devicePixelRatio : 1.0;
+    final bottomSafeInset = view.viewPadding.bottom / dpr;
+    return Responsive(logicalSize).bottomNavClearance(bottomSafeInset);
   }
 
   @visibleForTesting

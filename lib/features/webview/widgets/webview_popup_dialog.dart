@@ -221,27 +221,27 @@ class _WebviewPopupDialogState extends State<WebviewPopupDialog> {
                 _closeSafely(completedStoreUrl: uri);
               }
             },
-            onConsoleMessage: (_, consoleMessage) {
-              if (kDebugMode) {
-                debugPrint(
-                  '[OAuth Popup] onConsoleMessage: [${consoleMessage.messageLevel}] ${consoleMessage.message}',
-                );
-              }
-            },
-            onReceivedError: (_, request, error) {
-              if (kDebugMode) {
-                debugPrint(
-                  '[OAuth Popup] onReceivedError: ${request.url} -> ${error.type} (${error.description})',
-                );
-              }
-            },
-            onReceivedHttpError: (_, request, errorResponse) {
-              if (kDebugMode) {
-                debugPrint(
-                  '[OAuth Popup] onReceivedHttpError: ${request.url} -> ${errorResponse.statusCode} ${errorResponse.reasonPhrase}',
-                );
-              }
-            },
+            onConsoleMessage: kDebugMode
+                ? (_, consoleMessage) {
+                    debugPrint(
+                      '[OAuth Popup] onConsoleMessage: [${consoleMessage.messageLevel}] ${consoleMessage.message}',
+                    );
+                  }
+                : null,
+            onReceivedError: kDebugMode
+                ? (_, request, error) {
+                    debugPrint(
+                      '[OAuth Popup] onReceivedError: ${request.url} -> ${error.type} (${error.description})',
+                    );
+                  }
+                : null,
+            onReceivedHttpError: kDebugMode
+                ? (_, request, errorResponse) {
+                    debugPrint(
+                      '[OAuth Popup] onReceivedHttpError: ${request.url} -> ${errorResponse.statusCode} ${errorResponse.reasonPhrase}',
+                    );
+                  }
+                : null,
             onCloseWindow: (_) {
               if (kDebugMode) {
                 debugPrint('[OAuth Popup] onCloseWindow fired');

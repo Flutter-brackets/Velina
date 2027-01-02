@@ -12,6 +12,10 @@ class _StubTabController extends PlatformInAppWebViewController {
   final List<String> evaluatedScripts = [];
   final List<String> loadedUrls = [];
   dynamic evalResult = false;
+  WebUri? stubUrl;
+
+  @override
+  Future<WebUri?> getUrl() async => stubUrl;
 
   @override
   Future<dynamic> evaluateJavascript({
@@ -70,7 +74,10 @@ void main() {
       expect(settings.allowFileAccess, isFalse);
       expect(settings.allowContentAccess, isFalse);
       expect(settings.safeBrowsingEnabled, isTrue);
-      expect(settings.useShouldInterceptRequest, isFalse);
+      expect(
+        settings.useShouldInterceptRequest,
+        defaultTargetPlatform == TargetPlatform.android,
+      );
       expect(settings.requestedWithHeaderOriginAllowList, isEmpty);
 
       // iOS stability & critical product-page crash fix
@@ -107,6 +114,8 @@ void main() {
       }
       expect(phone.userAgent, contains('Mobile Safari/'));
       expect(tablet.userAgent, isNot(contains('Mobile Safari/')));
+      expect(phone.useShouldInterceptRequest, isTrue);
+      expect(tablet.useShouldInterceptRequest, isTrue);
       expect(phone.requestedWithHeaderOriginAllowList, const <String>{});
     });
 
@@ -146,6 +155,7 @@ void main() {
           expect(popup.userAgent, parent.userAgent);
           expect(popup.userAgent!.toLowerCase(), isNot(contains('; wv)')));
           expect(popup.useShouldOverrideUrlLoading, isFalse);
+          expect(popup.useShouldInterceptRequest, isFalse);
           expect(popup.cacheMode, CacheMode.LOAD_DEFAULT);
           expect(popup.cacheEnabled, isTrue);
           expect(popup.incognito, isFalse);
@@ -240,6 +250,38 @@ void main() {
         WebviewScripts.openCategoriesJs,
       ]);
       expect(platformController.loadedUrls, isEmpty);
+    });
+
+    test('syncStoreMeta batches lang, dir, and cart count into 1 JS call and preserves exact cart badge parsing', () async {
+      final platformController = _StubTabController()
+        ..stubUrl = WebUri('https://velinaboutiquesa.com/ar/cart')
+        ..evalResult = {'lang': 'ar', 'dir': 'rtl', 'cart': ' 14 items '};
+      final controller = InAppWebViewController.fromPlatform(
+        platform: platformController,
+      );
+
+      int? receivedCart;
+      String? receivedLang;
+      String? receivedDir;
+      WebUri? receivedUri;
+
+      await WebviewSettings.syncStoreMeta(controller, ({
+        int? cartCount,
+        String? htmlLang,
+        String? htmlDir,
+        WebUri? uri,
+      }) async {
+        receivedCart = cartCount;
+        receivedLang = htmlLang;
+        receivedDir = htmlDir;
+        receivedUri = uri;
+      });
+
+      expect(platformController.evaluatedScripts.length, 1);
+      expect(receivedCart, 14);
+      expect(receivedLang, 'ar');
+      expect(receivedDir, 'rtl');
+      expect(receivedUri?.toString(), 'https://velinaboutiquesa.com/ar/cart');
     });
   });
 }

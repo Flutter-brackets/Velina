@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:collection';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import '../../../core/cache/webview_asset_cache.dart';
 import '../../../core/constants/app_urls.dart';
 import '../../../core/responsive/responsive.dart';
 import '../cubit/webview_cubit.dart';
@@ -397,6 +399,9 @@ class _WebViewViewportState extends State<WebViewViewport>
           }
         },
         shouldOverrideUrlLoading: _handleShouldOverrideUrlLoading,
+        shouldInterceptRequest: defaultTargetPlatform == TargetPlatform.android
+            ? WebviewAssetCache.instance.shouldInterceptRequest
+            : null,
         onCreateWindow: _handleCreateWindow,
         onLoadStart: (_, uri) => cubit.onPageStarted(uri),
         onPageCommitVisible: (_, uri) => cubit.onPageCommitVisible(uri),
