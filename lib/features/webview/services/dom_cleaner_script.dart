@@ -8,10 +8,22 @@ import 'dom_cleaner_css.dart';
 class DomCleanerScript {
   const DomCleanerScript._();
 
-  /// Runs at `AT_DOCUMENT_START` (`forMainFrameOnly: true`) to mark root
-  /// classes and inject [DomCleanerCss.css] before first paint.
-  static final String startScript =
-      '''
+  /// Default logical pixel clearance reserved for the floating native bottom
+  /// navigation bar before Flutter supplies the exact device-measured value.
+  static const double defaultNavClearancePx = 92.0;
+
+  /// Builds the `AT_DOCUMENT_START` script (`forMainFrameOnly: true`) to mark
+  /// root classes, set `--velina-nav-clearance`, guard against React/SPA
+  /// hydration wiping `<html class>` or `<style id="velina-clean-style">`, and
+  /// inject [DomCleanerCss.css] before first paint.
+  static String buildStartScript({
+    double navClearancePx = defaultNavClearancePx,
+    bool hasNativeBottomNav = true,
+  }) {
+    final safeClearance = navClearancePx.clamp(0.0, 260.0).toDouble();
+    final clearanceNum = safeClearance.toStringAsFixed(1);
+    final hasNavLiteral = hasNativeBottomNav ? 'true' : 'false';
+    return '''
 (function() {
   try {
     var host = (window.location && window.location.hostname || '').toLowerCase();
@@ -21,37 +33,108 @@ class DomCleanerScript {
     var docEl = document.documentElement;
     if (!docEl) return;
 
-    docEl.classList.add('velina-app');
-
     var ua = navigator.userAgent || '';
     var isIos = /(iPhone|iPad|iPod)/i.test(ua) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    if (isIos) {
-      docEl.classList.add('velina-ios');
+
+    window.__velinaHasNativeNav = $hasNavLiteral;
+    window.__velinaNavClearancePx = $clearanceNum;
+    window.__velinaCleanCss = `${DomCleanerCss.css}`;
+
+    var inRootEnsure = false;
+    function applyRouteClasses() {
+      var d = document.documentElement;
+      if (!d) return;
+      var path = (window.location && window.location.pathname || '').toLowerCase();
+      var strippedPath = path.replace(/\\/+\$/, '').replace(/^\\/(ar|en)(?=\\/|\$)/, '').replace(/\\/+\$/, '');
+      var isCart = strippedPath === '/cart' || strippedPath.indexOf('/cart/') === 0;
+      var isProfile = strippedPath === '/profile' ||
+        strippedPath.indexOf('/profile/') === 0 ||
+        strippedPath === '/account' ||
+        strippedPath.indexOf('/account/') === 0;
+      var isCheckout = host.indexOf('checkout') !== -1 ||
+        host.indexOf('payment') !== -1 ||
+        path.indexOf('/checkout') !== -1 ||
+        path.indexOf('/payment') !== -1;
+      var isProduct = /\\/p\\d+(?:\$|[/?#])/i.test(path);
+      var hideNav = window.__velinaHasNativeNav === false || isCheckout || isProduct;
+      if (d.classList.contains('velina-cart-page') !== isCart) d.classList.toggle('velina-cart-page', isCart);
+      if (d.classList.contains('velina-profile-page') !== isProfile) d.classList.toggle('velina-profile-page', isProfile);
+      if (d.classList.contains('velina-checkout') !== isCheckout) d.classList.toggle('velina-checkout', isCheckout);
+      if (d.classList.contains('velina-hide-nav') !== hideNav) d.classList.toggle('velina-hide-nav', hideNav);
     }
 
-    var path = (window.location && window.location.pathname || '').toLowerCase();
-    var strippedPath = path.replace(/\\/+\$/, '').replace(/^\\/(ar|en)(?=\\/|\$)/, '').replace(/\\/+\$/, '');
-    var isCart = strippedPath === '/cart' || strippedPath.indexOf('/cart/') === 0;
-    var isProfile = strippedPath === '/profile' ||
-      strippedPath.indexOf('/profile/') === 0 ||
-      strippedPath === '/account' ||
-      strippedPath.indexOf('/account/') === 0;
-    var isCheckout = host.indexOf('checkout') !== -1 ||
-      host.indexOf('payment') !== -1 ||
-      path.indexOf('/checkout') !== -1 ||
-      path.indexOf('/payment') !== -1;
-    var isProduct = /\\/p\\d+(?:\$|[/?#])/i.test(path);
-    docEl.classList.toggle('velina-cart-page', isCart);
-    docEl.classList.toggle('velina-profile-page', isProfile);
-    docEl.classList.toggle('velina-checkout', isCheckout);
-    docEl.classList.toggle('velina-hide-nav', isCheckout || isProduct);
+    function ensureVelinaRootAndStyle() {
+      if (inRootEnsure) return;
+      inRootEnsure = true;
+      try {
+        var d = document.documentElement;
+        if (!d) return;
+        if (!d.classList.contains('velina-app')) d.classList.add('velina-app');
+        if (isIos && !d.classList.contains('velina-ios')) d.classList.add('velina-ios');
 
-    if (!document.getElementById('velina-clean-style')) {
-      var style = document.createElement('style');
-      style.id = 'velina-clean-style';
-      style.textContent = `${DomCleanerCss.css}`;
-      (document.head || docEl).appendChild(style);
+        var px = typeof window.__velinaNavClearancePx === 'number'
+          ? window.__velinaNavClearancePx
+          : $clearanceNum;
+        var val = px.toFixed(1) + 'px';
+        if (d.style.getPropertyValue('--velina-nav-clearance').trim() !== val) {
+          d.style.setProperty('--velina-nav-clearance', val);
+        }
+
+        applyRouteClasses();
+
+        var target = document.head || d;
+        var style = document.getElementById('velina-clean-style');
+        if (!style) {
+          style = document.createElement('style');
+          style.id = 'velina-clean-style';
+          style.textContent = window.__velinaCleanCss || '';
+          target.appendChild(style);
+        } else if (style.parentNode !== target || target.lastElementChild !== style) {
+          target.appendChild(style);
+        }
+      } finally {
+        inRootEnsure = false;
+      }
+    }
+
+    window.__velinaEnsureRoot = ensureVelinaRootAndStyle;
+    window.__velinaSetNavClearance = function(px) {
+      try {
+        var n = Number(px);
+        if (!isFinite(n) || n < 0) return;
+        window.__velinaNavClearancePx = Math.min(260, Math.max(0, n));
+        ensureVelinaRootAndStyle();
+        if (typeof window._velinaForceSync === 'function') {
+          window._velinaForceSync();
+        }
+      } catch (e) {}
+    };
+
+    ensureVelinaRootAndStyle();
+
+    /* Guard against React/TanStack full-document hydration wiping <html class> or <head> styles */
+    if (!window.__velinaRootGuard && typeof MutationObserver === 'function') {
+      window.__velinaRootGuard = true;
+      new MutationObserver(function() {
+        ensureVelinaRootAndStyle();
+      }).observe(docEl, {
+        attributes: true,
+        attributeFilter: ['class', 'style']
+      });
+
+      var attachHeadGuard = function() {
+        if (document.head && !window.__velinaHeadGuard) {
+          window.__velinaHeadGuard = true;
+          new MutationObserver(function() {
+            ensureVelinaRootAndStyle();
+          }).observe(document.head, { childList: true });
+        }
+      };
+      attachHeadGuard();
+      if (!window.__velinaHeadGuard) {
+        document.addEventListener('DOMContentLoaded', attachHeadGuard, { once: true });
+      }
     }
 
     /* Warm DNS/TLS connections for Salla core CDNs once per document */
@@ -79,6 +162,11 @@ class DomCleanerScript {
   } catch (e) {}
 })();
 ''';
+  }
+
+  /// Default `AT_DOCUMENT_START` script (`forMainFrameOnly: true`) using
+  /// [defaultNavClearancePx].
+  static final String startScript = buildStartScript();
 
   /// Runs at `AT_DOCUMENT_END` (`forMainFrameOnly: true`) for sticky product &
   /// active-cart bottom-bar detection, mobile drawer close-button cleanup,
@@ -253,26 +341,101 @@ class DomCleanerScript {
       return false;
     }
 
-    function isCreamBg(c) {
-      var s = (c || '').trim().toLowerCase().replace(/\s+/g, '');
-      return s !== '' && s !== 'transparent' && s !== 'rgba(0,0,0,0)' &&
-        s !== '#fff' && s !== '#ffffff' && s !== 'white' &&
-        s !== 'rgb(255,255,255)' && s !== 'rgba(255,255,255,1)';
+    var SITE_FOOTER_SELECTOR = [
+      'footer.store-footer',
+      '.store-footer',
+      '.store-footer__inner',
+      '[class*="store-footer"]',
+      '#footer',
+      'salla-footer',
+      '.s-footer',
+      '.s-footer-wrapper',
+      'footer.mobile-nav-outer',
+      '.mobile-nav-outer',
+      '.mobile-nav-inner',
+      '#mobile-nav',
+      '.mobile-nav',
+      '.s-bottom-nav',
+      'salla-bottom-nav'
+    ].join(',');
+
+    function hideStoreFooters() {
+      var nodes = document.querySelectorAll(SITE_FOOTER_SELECTOR);
+      for (var i = 0; i < nodes.length; i++) {
+        var el = nodes[i];
+        if (!el || el.nodeType !== 1) continue;
+        if (el.closest && el.closest(
+          'salla-modal, salla-login-modal, .modal, .s-modal, [role="dialog"], [aria-modal="true"]'
+        )) {
+          continue;
+        }
+        if (!el.classList.contains('velina-hidden-footer')) {
+          el.classList.add('velina-hidden-footer');
+        }
+        if (el.style.getPropertyValue('display') !== 'none' ||
+            el.style.getPropertyPriority('display') !== 'important') {
+          el.style.setProperty('display', 'none', 'important');
+        }
+        if (el.style.getPropertyValue('height') !== '0px' ||
+            el.style.getPropertyPriority('height') !== 'important') {
+          el.style.setProperty('height', '0px', 'important');
+        }
+        if (el.style.getPropertyValue('margin') !== '0px' ||
+            el.style.getPropertyPriority('margin') !== 'important') {
+          el.style.setProperty('margin', '0px', 'important');
+        }
+        if (el.style.getPropertyValue('padding') !== '0px' ||
+            el.style.getPropertyPriority('padding') !== 'important') {
+          el.style.setProperty('padding', '0px', 'important');
+        }
+        if (el.style.getPropertyValue('overflow') !== 'hidden' ||
+            el.style.getPropertyPriority('overflow') !== 'important') {
+          el.style.setProperty('overflow', 'hidden', 'important');
+        }
+      }
+    }
+
+    function clearLiftedCartBars() {
+      var lifted = document.querySelectorAll('[data-velina-lifted="1"], .velina-cart-checkout-bar');
+      for (var i = 0; i < lifted.length; i++) {
+        var el = lifted[i];
+        el.classList.remove('velina-cart-checkout-bar');
+        if (el.getAttribute('data-velina-lifted') === '1') {
+          el.removeAttribute('data-velina-lifted');
+          el.style.removeProperty('bottom');
+          el.style.removeProperty('padding-bottom');
+          el.style.removeProperty('margin-bottom');
+          el.style.removeProperty('z-index');
+        }
+      }
     }
 
     function dockCartCheckoutBar() {
-      if (!isCartRoute()) return;
+      var docEl = document.documentElement;
+      var navVisible = window.__velinaHasNativeNav !== false &&
+        !isCheckoutRoute() &&
+        !(docEl && docEl.classList.contains('velina-hide-nav'));
+      if (!isCartRoute() || !navVisible) {
+        clearLiftedCartBars();
+        return;
+      }
+
       var vh = window.innerHeight || 0;
       var vw = window.innerWidth || 0;
       if (vh <= 0 || vw <= 0) return;
 
+      var clearancePx = typeof window.__velinaNavClearancePx === 'number'
+        ? window.__velinaNavClearancePx
+        : 92;
+      var liftBottom = (clearancePx + 8).toFixed(1) + 'px';
+
       var nodes = document.querySelectorAll(
-        'salla-cart-summary-card, .s-cart-summary-card, .cart-submit-wrap, [class*="cart-summary"], [class*="sticky-cart"], [class*="cart-footer"], [data-cart-submit]'
+        '.s-cart-summary-card.s-cart-summary-card--mobile, .aali-cart-summary-card.s-cart-summary-card, salla-cart-summary-card, .s-cart-summary-card, .cart-submit-wrap, [class*="cart-summary"], [class*="sticky-cart"], [class*="cart-footer"], [data-cart-submit]'
       );
       for (var i = 0; i < nodes.length; i++) {
         var target = nodes[i];
         if (!target || !target.isConnected) continue;
-        if (target.closest('header, nav, salla-modal, salla-login-modal, [role="dialog"]')) continue;
+        if (target.closest('header, nav, salla-modal, salla-login-modal, .modal, .s-modal, [role="dialog"], [aria-modal="true"]')) continue;
         var st = window.getComputedStyle(target);
         while (st.position !== 'fixed' && st.position !== 'sticky' &&
                target.parentElement && target.parentElement !== document.body) {
@@ -281,36 +444,40 @@ class DomCleanerScript {
         }
         if (st.position !== 'fixed' && st.position !== 'sticky') continue;
         var r = target.getBoundingClientRect();
-        if (r.width < vw * 0.5 || r.height < 40 || r.height > 340 || r.bottom < vh - 160) continue;
-        if (!target.classList.contains('s-cart-summary-card') &&
-            (target.tagName || '').toLowerCase() !== 'salla-cart-summary-card' &&
+        if (r.width < vw * 0.45 || r.height < 40 || r.height > vh * 0.85 || r.bottom < vh - 340) continue;
+        var tagLower = (target.tagName || '').toLowerCase();
+        var isKnownCartCard = target.classList.contains('s-cart-summary-card') ||
+          target.classList.contains('aali-cart-summary-card') ||
+          tagLower === 'salla-cart-summary-card';
+        if (!isKnownCartCard &&
             !hasProductOrCartAction(target) &&
             (target.textContent || '').indexOf('المجموع') === -1) {
           continue;
         }
 
-        var cream = '#FAF6F0';
-        var probes = [
-          target.querySelector && target.querySelector('.s-cart-summary-card-action'),
-          target.querySelector && target.querySelector('.s-cart-summary-card-bar'),
-          target
-        ];
-        for (var p = 0; p < probes.length; p++) {
-          if (probes[p] && isCreamBg(window.getComputedStyle(probes[p]).backgroundColor)) {
-            cream = window.getComputedStyle(probes[p]).backgroundColor;
-            break;
-          }
+        var zVal = target.classList.contains('s-cart-summary-card--open') ? '45' : '40';
+        if (!target.classList.contains('velina-cart-checkout-bar')) {
+          target.classList.add('velina-cart-checkout-bar');
         }
-        if (cream === '#FAF6F0') {
-          var appEl = document.getElementById('app') || document.documentElement;
-          var ast = appEl ? window.getComputedStyle(appEl) : null;
-          var v = ast && (ast.getPropertyValue('--lm-bg-sec') || ast.getPropertyValue('--lm-bg-color'));
-          if (isCreamBg(v)) cream = v.trim();
+        if (target.getAttribute('data-velina-lifted') !== '1') {
+          target.setAttribute('data-velina-lifted', '1');
         }
-        if (document.documentElement) {
-          document.documentElement.style.setProperty('--velina-cart-cream', cream);
+        if (target.style.getPropertyValue('bottom') !== liftBottom ||
+            target.style.getPropertyPriority('bottom') !== 'important') {
+          target.style.setProperty('bottom', liftBottom, 'important');
         }
-        target.classList.add('velina-cart-checkout-bar');
+        if (target.style.getPropertyValue('padding-bottom') !== '0px' ||
+            target.style.getPropertyPriority('padding-bottom') !== 'important') {
+          target.style.setProperty('padding-bottom', '0px', 'important');
+        }
+        if (target.style.getPropertyValue('margin-bottom') !== '0px' ||
+            target.style.getPropertyPriority('margin-bottom') !== 'important') {
+          target.style.setProperty('margin-bottom', '0px', 'important');
+        }
+        if (target.style.getPropertyValue('z-index') !== zVal ||
+            target.style.getPropertyPriority('z-index') !== 'important') {
+          target.style.setProperty('z-index', zVal, 'important');
+        }
       }
     }
 
@@ -430,7 +597,10 @@ class DomCleanerScript {
         docEl.classList.toggle('velina-cart-page', cartPage);
         docEl.classList.toggle('velina-profile-page', profilePage);
         docEl.classList.toggle('velina-checkout', checkout);
-        docEl.classList.toggle('velina-hide-nav', checkout || hasSticky);
+        docEl.classList.toggle(
+          'velina-hide-nav',
+          window.__velinaHasNativeNav === false || checkout || hasSticky
+        );
       }
       if (force || hasSticky !== lastStickyBar) {
         lastStickyBar = hasSticky;
@@ -987,8 +1157,12 @@ class DomCleanerScript {
     var syncTimer = null;
 
     function runSync(force) {
+      if (typeof window.__velinaEnsureRoot === 'function') {
+        window.__velinaEnsureRoot();
+      }
       bindSallaModalEvents();
       syncStickyBottomBarState(!!force);
+      hideStoreFooters();
       dockCartCheckoutBar();
       hideMobileDrawerCloseButton();
       hideFloatingClutter();
@@ -1166,9 +1340,22 @@ class DomCleanerScript {
     /* 8. Lightweight debounced MutationObserver (120ms, ignores lazy sliders) */
     new MutationObserver(function(muts) {
       for (var i = 0; i < muts.length; i++) {
-        var target = muts[i].target;
+        var mut = muts[i];
+        var target = mut.target;
         var el = target && target.nodeType === 1 ? target : (target ? target.parentElement : null);
         if (!el) continue;
+        if (mut.type === 'attributes' && mut.attributeName === 'style') {
+          var isWatchedStyleNode = el === document.documentElement ||
+            (el.classList && (
+              el.classList.contains('s-cart-summary-card') ||
+              el.classList.contains('aali-cart-summary-card') ||
+              el.classList.contains('velina-cart-checkout-bar') ||
+              el.classList.contains('store-footer') ||
+              el.classList.contains('mobile-nav-outer') ||
+              el.classList.contains('velina-hidden-footer')
+            ));
+          if (!isWatchedStyleNode) continue;
+        }
         var tag = (el.tagName || '').toLowerCase();
         if (tag === 'img' || tag === 'picture' || tag === 'source' || tag === 'svg' || tag === 'path') {
           continue;
@@ -1181,10 +1368,38 @@ class DomCleanerScript {
       }
     }).observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ['class', 'open', 'is-open', 'visible', 'aria-hidden', 'aria-expanded', 'lang', 'dir'],
+      attributeFilter: ['class', 'style', 'open', 'is-open', 'visible', 'aria-hidden', 'aria-expanded', 'lang', 'dir'],
       childList: true,
       subtree: true
     });
+
+    /* Re-apply cleanly on SPA client-side route transitions without unload listeners */
+    if (!window.__velinaSpaHooksBound) {
+      window.__velinaSpaHooksBound = true;
+      var onRouteChange = function() {
+        scheduleSync(30);
+        setTimeout(function() { runSync(true); }, 220);
+      };
+      try {
+        var origPush = history.pushState;
+        if (typeof origPush === 'function') {
+          history.pushState = function() {
+            var res = origPush.apply(this, arguments);
+            onRouteChange();
+            return res;
+          };
+        }
+        var origReplace = history.replaceState;
+        if (typeof origReplace === 'function') {
+          history.replaceState = function() {
+            var res = origReplace.apply(this, arguments);
+            onRouteChange();
+            return res;
+          };
+        }
+      } catch (e) {}
+      window.addEventListener('popstate', onRouteChange, { passive: true });
+    }
 
     // Re-sync cleanly on bfcache pageshow without registering any unload listener.
     window.addEventListener('pageshow', function() {
@@ -1195,6 +1410,8 @@ class DomCleanerScript {
     runSync(true);
     setTimeout(function() { runSync(false); }, 600);
     setTimeout(function() {
+      hideStoreFooters();
+      dockCartCheckoutBar();
       hideFloatingClutter();
       hideCornerScrollTopButton();
       hideSallaBranding();

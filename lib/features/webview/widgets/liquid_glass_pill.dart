@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/constants/app_colors.dart';
+
 /// Specular liquid glass pill indicator with smooth stretch morphing and spring physics.
 class LiquidGlassPill extends StatelessWidget {
   final double left;
@@ -31,15 +33,15 @@ class LiquidGlassPill extends StatelessWidget {
         scaleY: isDragging ? 0.94 : 1.0,
         child: Container(
           decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.22),
+            color: AppColors.navbarCreamInk.withValues(alpha: 0.20),
             borderRadius: BorderRadius.circular((height / 2).clamp(18.0, 28.0)),
             border: Border.all(
-              color: Colors.white.withValues(alpha: 0.70),
+              color: AppColors.navbarCreamInk.withValues(alpha: 0.56),
               width: 1.0,
             ),
             boxShadow: [
               BoxShadow(
-                color: Colors.white.withValues(alpha: 0.12),
+                color: AppColors.storefrontPrimaryLight.withValues(alpha: 0.28),
                 blurRadius: 8.0,
               ),
             ],

@@ -1,5 +1,7 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:velina/core/responsive/responsive.dart';
 import 'package:velina/features/webview/services/dom_cleaner_css.dart';
 import 'package:velina/features/webview/services/dom_cleaner_script.dart';
 import 'package:velina/features/webview/services/webview_scripts.dart';
@@ -16,27 +18,83 @@ void main() {
       expect(css, isNot(contains('velina-has-lifted-bar')));
     });
 
-    test('applies safe body bottom padding only when native bottom nav is visible and docks cart checkout bar cleanly', () {
+    test('applies safe body bottom padding only when native bottom nav is visible and lifts Aali cart checkout card cleanly', () {
       expect(
         css,
         contains('html.velina-app:not(.velina-checkout):not(.velina-hide-nav) body'),
       );
-      expect(css, contains('padding-bottom: 105px !important;'));
+      expect(
+        css,
+        contains('padding-bottom: calc(var(--velina-nav-clearance, 92px) + 16px) !important;'),
+      );
+      expect(css, contains('height: auto !important;'));
+      expect(css, contains('min-height: 100% !important;'));
       expect(css, contains('html.velina-app.velina-hide-nav body'));
       expect(css, contains('padding-bottom: 0 !important;'));
 
-      // Cart page docking rules with seamless cream background & overlay hiding
-      expect(css, contains('html.velina-app.velina-cart-page body'));
-      expect(css, contains('padding-bottom: 220px !important;'));
-      expect(css, contains('html.velina-app.velina-cart-page .velina-cart-checkout-bar'));
-      expect(css, contains('bottom: 0 !important;'));
+      // Cart page Aali sticky checkout card lifting rules (only when native navbar is visible)
+      expect(
+        css,
+        contains('html.velina-app.velina-cart-page:not(.velina-checkout):not(.velina-hide-nav) body'),
+      );
+      expect(
+        css,
+        contains('padding-bottom: calc(var(--velina-nav-clearance, 92px) + 200px) !important;'),
+      );
+      expect(
+        css,
+        contains(
+          'html#root.velina-app.velina-cart-page:not(.velina-checkout):not(.velina-hide-nav) #app .s-cart-summary-card.s-cart-summary-card--mobile',
+        ),
+      );
+      expect(
+        css,
+        contains(
+          'html.velina-app.velina-in-app.velina-cart-page:not(.velina-checkout):not(.velina-hide-nav) .s-cart-summary-card.s-cart-summary-card--mobile',
+        ),
+      );
+      expect(
+        css,
+        contains(
+          'html#root.velina-app.velina-cart-page:not(.velina-checkout):not(.velina-hide-nav) #app .aali-cart-summary-card.s-cart-summary-card',
+        ),
+      );
+      expect(
+        css,
+        contains('bottom: calc(var(--velina-nav-clearance, 92px) + 8px) !important;'),
+      );
       expect(css, contains('margin-bottom: 0 !important;'));
-      expect(css, contains('background-color: var(--velina-cart-cream, #FAF6F0) !important;'));
-      expect(css, contains('padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)) !important;'));
-      expect(css, contains('z-index: 10 !important;'));
-      expect(css, contains('html.velina-app.velina-cart-page.velina-overlay-open .velina-cart-checkout-bar'));
+      expect(css, contains('z-index: 40 !important;'));
+      expect(
+        css,
+        contains('html.velina-app.velina-cart-page.velina-overlay-open .velina-cart-checkout-bar'),
+      );
+      expect(
+        css,
+        contains(
+          'html.velina-app.velina-cart-page.velina-overlay-open #app .s-cart-summary-card.s-cart-summary-card--mobile',
+        ),
+      );
       expect(css, contains('visibility: hidden !important;'));
       expect(css, contains('pointer-events: none !important;'));
+    });
+
+    test('hides site/store footers and mobile nav safely without unsafe blanket footer selector', () {
+      expect(css, isNot(contains('html.velina-app footer,')));
+      expect(css, isNot(contains('html.velina-app footer svg')));
+      expect(css, isNot(contains('html.velina-app footer img')));
+      expect(css, contains('html.velina-app footer.store-footer'));
+      expect(css, contains('html.velina-app #app > footer.store-footer'));
+      expect(
+        css,
+        contains(
+          'html.velina-app .store-footer:not(salla-modal *):not(.modal *):not(.s-modal *):not([role="dialog"] *)',
+        ),
+      );
+      expect(css, contains('html.velina-app footer.mobile-nav-outer'));
+      expect(css, contains('html.velina-app .mobile-nav-outer'));
+      expect(css, contains('html.velina-app .mobile-nav-inner'));
+      expect(css, contains('html.velina-app .velina-hidden-footer'));
     });
 
     test('scopes loader hiding outside Salla modals and styles centered login spinner', () {
@@ -219,7 +277,7 @@ void main() {
       expect(end, contains("salla.event.dispatch('login::open')"));
       expect(end, contains('salla.auth.open'));
 
-      // Cart & Profile guards, cream background variable, overlay hiding, strict modal checks, and branding cleanup
+      // Cart & Profile guards, lifted checkout card reinforcement, targeted footer hiding, hydration guard, and SPA hooks
       expect(end, contains('isCartRoute'));
       expect(end, contains('isProfileRoute'));
       expect(end, contains('if (isCartRoute() || isProfileRoute()) return false;'));
@@ -227,9 +285,20 @@ void main() {
       expect(end, contains('velina-profile-page'));
       expect(end, contains('velina-overlay-open'));
       expect(end, contains('velina-cart-checkout-bar'));
-      expect(end, contains('--velina-cart-cream'));
-      expect(end, contains('#FAF6F0'));
+      expect(end, contains('data-velina-lifted'));
+      expect(end, contains('.s-cart-summary-card.s-cart-summary-card--mobile'));
+      expect(end, contains('.aali-cart-summary-card.s-cart-summary-card'));
+      expect(end, contains("target.style.setProperty('bottom', liftBottom, 'important')"));
+      expect(end, contains('clearLiftedCartBars'));
       expect(end, contains('dockCartCheckoutBar'));
+      expect(end, contains('hideStoreFooters'));
+      expect(end, contains('footer.store-footer'));
+      expect(end, contains('footer.mobile-nav-outer'));
+      expect(end, contains('velina-hidden-footer'));
+      expect(end, contains('__velinaEnsureRoot'));
+      expect(end, contains('__velinaSpaHooksBound'));
+      expect(end, contains('history.pushState'));
+      expect(end, contains('popstate'));
       expect(end, contains("SALLA-USER-MENU"));
       expect(end, contains("SALLA-SEARCH"));
       expect(end, contains('mr.height >= 80'));
@@ -271,6 +340,41 @@ void main() {
       expect(end, contains('hideCornerScrollTopButton'));
       expect(end, contains('velina-hidden-scroll-top'));
       expect(end, isNot(contains("querySelectorAll('*')")));
+    });
+
+    test('buildStartScript & setNavClearanceJs inject exact clearance and hydration guards', () {
+      final phoneScripts = WebviewScripts.buildInitialUserScripts(
+        navClearancePx: 104.0,
+        hasNativeBottomNav: true,
+      );
+      expect(phoneScripts.length, 2);
+      expect(phoneScripts[0].source, contains('window.__velinaNavClearancePx = 104.0;'));
+      expect(phoneScripts[0].source, contains('window.__velinaHasNativeNav = true;'));
+      expect(phoneScripts[0].source, contains('--velina-nav-clearance'));
+      expect(phoneScripts[0].source, contains('__velinaRootGuard'));
+      expect(phoneScripts[0].source, contains('__velinaHeadGuard'));
+
+      final productScripts = WebviewScripts.buildInitialUserScripts(
+        navClearancePx: 0.0,
+        hasNativeBottomNav: false,
+      );
+      expect(productScripts[0].source, contains('window.__velinaHasNativeNav = false;'));
+      expect(productScripts[0].source, contains('window.__velinaNavClearancePx = 0.0;'));
+
+      final syncJs = WebviewScripts.setNavClearanceJs(117.3);
+      expect(syncJs, contains('__velinaSetNavClearance(117.3)'));
+      expect(syncJs, contains('117.3px'));
+    });
+
+    test('Responsive.bottomNavClearance computes exact logical px across phones and tablets', () {
+      const iphone = Responsive(Size(390, 844));
+      expect(iphone.bottomNavClearance(34.0), closeTo(58.0 + 12.0 + 34.0, 0.01));
+
+      const android3Btn = Responsive(Size(360, 800));
+      expect(android3Btn.bottomNavClearance(48.0), greaterThan(115.0));
+
+      const ipad = Responsive(Size(768, 1024));
+      expect(ipad.bottomNavClearance(20.0), closeTo(64.0 + 18.0 + 20.0, 0.01));
     });
   });
 }

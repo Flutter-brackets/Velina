@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../../core/constants/app_colors.dart';
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/app_theme.dart';
 import 'glass_navbar_decoration.dart';
@@ -158,7 +159,9 @@ class _CustomBottomNavState extends State<CustomBottomNav> {
                             final sel = widget.selectedIndex == i;
                             final col = sel
                                 ? Colors.white
-                                : Colors.white.withValues(alpha: 0.86);
+                                : AppColors.navbarCreamInk.withValues(
+                                    alpha: 0.78,
+                                  );
                             return Expanded(
                               child: Center(
                                 child: Padding(
@@ -245,7 +248,7 @@ class _NavBackSlot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final col = Colors.white.withValues(alpha: 0.92);
+    final col = AppColors.navbarCreamInk.withValues(alpha: 0.92);
     return Semantics(
       button: true,
       label: isArabic ? 'رجوع' : 'Back',
@@ -296,7 +299,7 @@ class _NavBackSlot extends StatelessWidget {
               Container(
                 width: 1.0,
                 height: 24.0,
-                color: Colors.white.withValues(alpha: 0.22),
+                color: AppColors.navbarCreamInk.withValues(alpha: 0.24),
               ),
             ],
           ),

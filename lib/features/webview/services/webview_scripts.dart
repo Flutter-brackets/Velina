@@ -8,18 +8,37 @@ class WebviewScripts {
 
   /// Main-frame-only document-start and document-end user scripts.
   static final UnmodifiableListView<UserScript> initialUserScripts =
-      UnmodifiableListView<UserScript>([
-        UserScript(
-          source: DomCleanerScript.startScript,
-          injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
-          forMainFrameOnly: true,
+      buildInitialUserScripts();
+
+  /// Builds main-frame-only document-start and document-end user scripts with
+  /// the exact device-computed floating bottom-nav clearance in logical pixels.
+  static UnmodifiableListView<UserScript> buildInitialUserScripts({
+    double navClearancePx = DomCleanerScript.defaultNavClearancePx,
+    bool hasNativeBottomNav = true,
+  }) {
+    return UnmodifiableListView<UserScript>([
+      UserScript(
+        source: DomCleanerScript.buildStartScript(
+          navClearancePx: navClearancePx,
+          hasNativeBottomNav: hasNativeBottomNav,
         ),
-        UserScript(
-          source: DomCleanerScript.endScript,
-          injectionTime: UserScriptInjectionTime.AT_DOCUMENT_END,
-          forMainFrameOnly: true,
-        ),
-      ]);
+        injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+        forMainFrameOnly: true,
+      ),
+      UserScript(
+        source: DomCleanerScript.endScript,
+        injectionTime: UserScriptInjectionTime.AT_DOCUMENT_END,
+        forMainFrameOnly: true,
+      ),
+    ]);
+  }
+
+  /// Updates `--velina-nav-clearance` inside a live WebView document and
+  /// re-syncs the lifted cart checkout card immediately.
+  static String setNavClearanceJs(double navClearancePx) {
+    final px = navClearancePx.clamp(0.0, 260.0).toStringAsFixed(1);
+    return '(function(){try{if(typeof window.__velinaSetNavClearance==="function"){window.__velinaSetNavClearance($px);}else if(document.documentElement){window.__velinaNavClearancePx=$px;document.documentElement.style.setProperty("--velina-nav-clearance","${px}px");}}catch(e){}})();';
+  }
 
   /// Self-contained trigger for Salla's native categories drawer.
   /// Works even before `DomCleanerScript.endScript` finishes running, and

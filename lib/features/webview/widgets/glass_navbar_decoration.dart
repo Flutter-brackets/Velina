@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
-/// Warm Mocha/Taupe Brown (#8B725A) floating luxury capsule without blur filter for 60/120fps.
+import '../../../core/constants/app_colors.dart';
+
+/// Warm Bronze/Olive-Brown (#60563D, matching live storefront `--color-primary`)
+/// floating luxury capsule without blur filter for 60/120fps.
 class GlassNavbarDecoration extends StatelessWidget {
   final Widget child;
   final double height;
@@ -26,12 +29,12 @@ class GlassNavbarDecoration extends StatelessWidget {
         borderRadius: BorderRadius.circular(borderRadius),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.16),
-            blurRadius: 16.0,
+            color: AppColors.storefrontPrimaryDark.withValues(alpha: 0.30),
+            blurRadius: 18.0,
             offset: const Offset(0, 6),
           ),
           BoxShadow(
-            color: const Color(0xFF8B725A).withValues(alpha: 0.20),
+            color: Colors.black.withValues(alpha: 0.14),
             blurRadius: 10.0,
             offset: const Offset(0, 2),
           ),
@@ -40,9 +43,9 @@ class GlassNavbarDecoration extends StatelessWidget {
       child: Container(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(borderRadius),
-          color: const Color(0xFF8B725A).withValues(alpha: 0.94),
+          color: AppColors.storefrontPrimary.withValues(alpha: 0.96),
           border: Border.all(
-            color: Colors.white.withValues(alpha: 0.24),
+            color: AppColors.navbarCreamInk.withValues(alpha: 0.22),
             width: 1.0,
           ),
         ),

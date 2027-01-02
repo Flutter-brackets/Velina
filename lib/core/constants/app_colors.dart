@@ -13,6 +13,18 @@ class AppColors {
   /// Signature Warm Mocha Taupe
   static const Color warmMocha = Color(0xFF8B725A);
 
+  /// Storefront Primary Action Bronze / Olive-Brown (`--color-primary`: #60563D)
+  static const Color storefrontPrimary = Color(0xFF60563D);
+
+  /// Storefront Primary Dark (`--color-primary-dark`: #524934)
+  static const Color storefrontPrimaryDark = Color(0xFF524934);
+
+  /// Storefront Primary Light (`--color-primary-light`: #786F5A)
+  static const Color storefrontPrimaryLight = Color(0xFF786F5A);
+
+  /// Storefront Soft Alabaster Cream ink (`--lm-bg-color`: #FFF8EA)
+  static const Color navbarCreamInk = Color(0xFFFFF8EA);
+
   /// Champagne Gold
   static const Color luxuryGold = Color(0xFFC5A880);
 

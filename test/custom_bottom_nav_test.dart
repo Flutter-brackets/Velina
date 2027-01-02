@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:velina/core/constants/app_colors.dart';
 import 'package:velina/core/theme/app_theme.dart';
 import 'package:velina/features/webview/widgets/custom_bottom_nav.dart';
+import 'package:velina/features/webview/widgets/glass_navbar_decoration.dart';
 
 void main() {
   testWidgets(
@@ -51,6 +53,26 @@ void main() {
       expect(homeText.style?.fontWeight, FontWeight.w700);
       expect(categoriesText.style?.fontFamily, AppTheme.primaryFontFamily);
       expect(categoriesText.style?.fontWeight, FontWeight.w500);
+
+      // Verify navbar capsule matches live storefront --color-primary (#60563D)
+      final glassContainers = tester.widgetList<Container>(
+        find.descendant(
+          of: find.byType(GlassNavbarDecoration),
+          matching: find.byType(Container),
+        ),
+      );
+      final capsuleColors = glassContainers
+          .map((c) => c.decoration)
+          .whereType<BoxDecoration>()
+          .map((d) => d.color)
+          .whereType<Color>()
+          .toList();
+      expect(
+        capsuleColors.any(
+          (c) => (c.toARGB32() & 0x00FFFFFF) == (AppColors.storefrontPrimary.toARGB32() & 0x00FFFFFF),
+        ),
+        isTrue,
+      );
 
       // Cart badge count
       expect(find.text('3'), findsOneWidget);

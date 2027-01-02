@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:collection';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import '../../../core/constants/app_urls.dart';
+import '../../../core/responsive/responsive.dart';
 import '../cubit/webview_cubit.dart';
+import '../services/dom_cleaner_script.dart';
 import '../services/url_handler_service.dart';
 import '../services/webview_offline_delegate.dart';
 import '../services/webview_prewarmer.dart';
@@ -35,7 +38,8 @@ class WebViewViewport extends StatefulWidget {
   State<WebViewViewport> createState() => _WebViewViewportState();
 }
 
-class _WebViewViewportState extends State<WebViewViewport> {
+class _WebViewViewportState extends State<WebViewViewport>
+    with WidgetsBindingObserver {
   static const int _maxRecoveryAttempts = 3;
   static const Duration _recoveryCooldown = Duration(seconds: 3);
 
@@ -47,12 +51,62 @@ class _WebViewViewportState extends State<WebViewViewport> {
   DateTime? _lastRecoveryAt;
   bool _isProductScreenOpen = false;
   WebUri _initialUri = WebUri(AppUrls.baseUrl);
+  late double _navClearancePx;
+  double? _lastSentNavClearancePx;
+  late final UnmodifiableListView<UserScript> _initialUserScripts;
+
+  double _computeNavClearancePx() {
+    final views = WidgetsBinding.instance.platformDispatcher.views;
+    if (views.isEmpty) return DomCleanerScript.defaultNavClearancePx;
+    final view = views.first;
+    final dpr = view.devicePixelRatio > 0 ? view.devicePixelRatio : 1.0;
+    final logicalSize = view.physicalSize / dpr;
+    final bottomSafeInset = view.viewPadding.bottom / dpr;
+    return Responsive(logicalSize).bottomNavClearance(bottomSafeInset);
+  }
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _isTablet = widget.isTablet ?? widget.cubit.isTablet;
     _prewarmed = WebviewPrewarmer.instance.take();
+    _navClearancePx = _computeNavClearancePx();
+    _initialUserScripts = WebviewScripts.buildInitialUserScripts(
+      navClearancePx: _navClearancePx,
+      hasNativeBottomNav: true,
+    );
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeMetrics() {
+    final nextClearance = _computeNavClearancePx();
+    if ((nextClearance - _navClearancePx).abs() >= 0.5) {
+      _navClearancePx = nextClearance;
+      unawaited(_syncNavClearanceToWebView());
+    }
+  }
+
+  Future<void> _syncNavClearanceToWebView({bool force = false}) async {
+    final controller = _controller;
+    if (controller == null) return;
+    if (!force &&
+        _lastSentNavClearancePx != null &&
+        (_lastSentNavClearancePx! - _navClearancePx).abs() < 0.5) {
+      return;
+    }
+    _lastSentNavClearancePx = _navClearancePx;
+    try {
+      await controller.evaluateJavascript(
+        source: WebviewScripts.setNavClearanceJs(_navClearancePx),
+      );
+    } catch (_) {}
   }
 
   bool _canAttemptRecovery() {
@@ -296,10 +350,11 @@ class _WebViewViewportState extends State<WebViewViewport> {
           cachePolicy: URLRequestCachePolicy.USE_PROTOCOL_CACHE_POLICY,
         ),
         initialSettings: WebviewSettings.build(isTablet: _isTablet),
-        initialUserScripts: WebviewScripts.initialUserScripts,
+        initialUserScripts: _initialUserScripts,
         onWebViewCreated: (c) {
           _controller = c;
           widget.onCreated(c);
+          unawaited(_syncNavClearanceToWebView(force: true));
           c.addJavaScriptHandler(
             handlerName: 'onModalState',
             callback: (a) => cubit.setModalOpen(a.isNotEmpty && a[0] == true),
@@ -356,6 +411,7 @@ class _WebViewViewportState extends State<WebViewViewport> {
         onLoadStop: (c, uri) async {
           _recoveryAttempts = 0;
           cubit.onPageLoaded(uri);
+          unawaited(_syncNavClearanceToWebView(force: true));
           unawaited(
             WebviewSettings.syncStoreMeta(c, cubit.syncConfirmedStoreMeta),
           );
@@ -367,6 +423,7 @@ class _WebViewViewportState extends State<WebViewViewport> {
         },
         onUpdateVisitedHistory: (c, u, r) async {
           if (r != true) cubit.syncTabWithUrl(u);
+          unawaited(_syncNavClearanceToWebView(force: true));
           await WebviewSettings.syncCanGoBack(
             c,
             cubit.updateCanGoBack,

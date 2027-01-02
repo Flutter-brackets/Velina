@@ -333,7 +333,10 @@ class _ProductWebViewScreenState extends State<ProductWebViewScreen> {
                     initialSettings: WebviewSettings.build(
                       isTablet: widget.isTablet,
                     ),
-                    initialUserScripts: WebviewScripts.initialUserScripts,
+                    initialUserScripts: WebviewScripts.buildInitialUserScripts(
+                      navClearancePx: 0.0,
+                      hasNativeBottomNav: false,
+                    ),
                     onWebViewCreated: (c) {
                       _controller = c;
                       c.addJavaScriptHandler(

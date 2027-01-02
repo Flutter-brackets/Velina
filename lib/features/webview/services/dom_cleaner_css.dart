@@ -13,7 +13,9 @@ html.velina-app body {
 
 /* Safe bottom padding ONLY when native CustomBottomNav is visible */
 html.velina-app:not(.velina-checkout):not(.velina-hide-nav) body {
-  padding-bottom: 105px !important;
+  height: auto !important;
+  min-height: 100% !important;
+  padding-bottom: calc(var(--velina-nav-clearance, 92px) + 16px) !important;
 }
 
 html.velina-app.velina-hide-nav body,
@@ -21,26 +23,55 @@ html.velina-app.velina-checkout body {
   padding-bottom: 0 !important;
 }
 
-/* Cart page: dock sticky checkout bar snugly above CustomBottomNav with seamless cream background */
-html.velina-app.velina-cart-page {
-  --mobile-nav-height: 0px !important;
-  --mobile-nav-inner-height: 10px !important;
+/* Cart page: lift Salla Aali sticky checkout card cleanly ABOVE floating CustomBottomNav
+   (ONLY when native Flutter bottom nav is visible; never affects /checkout or hidden-nav pages) */
+html.velina-app.velina-cart-page:not(.velina-checkout):not(.velina-hide-nav) {
+  --mobile-nav-height: calc(var(--velina-nav-clearance, 92px) + 8px) !important;
+  --mobile-nav-inner-height: calc(var(--velina-nav-clearance, 92px) + 8px) !important;
 }
 
-html.velina-app.velina-cart-page body {
-  padding-bottom: 220px !important;
+html.velina-app.velina-cart-page:not(.velina-checkout):not(.velina-hide-nav) body {
+  height: auto !important;
+  min-height: 100% !important;
+  padding-bottom: calc(var(--velina-nav-clearance, 92px) + 200px) !important;
 }
 
-html.velina-app.velina-cart-page #app salla-cart-summary-card.velina-cart-checkout-bar,
-html.velina-app.velina-cart-page .velina-cart-checkout-bar {
-  bottom: 0 !important;
+html.velina-app.velina-cart-page:not(.velina-checkout):not(.velina-hide-nav) #main-content,
+html.velina-app.velina-cart-page:not(.velina-checkout):not(.velina-hide-nav) .cart-page-layout {
+  padding-bottom: 24px !important;
+}
+
+html#root.velina-app.velina-cart-page:not(.velina-checkout):not(.velina-hide-nav) #app .s-cart-summary-card.s-cart-summary-card--mobile,
+html.velina-app.velina-in-app.velina-cart-page:not(.velina-checkout):not(.velina-hide-nav) .s-cart-summary-card.s-cart-summary-card--mobile,
+html.velina-app.velina-cart-page:not(.velina-checkout):not(.velina-hide-nav) #app .s-cart-summary-card.s-cart-summary-card--mobile,
+html.velina-app.velina-cart-page:not(.velina-checkout):not(.velina-hide-nav) .s-cart-summary-card.s-cart-summary-card--mobile,
+html#root.velina-app.velina-cart-page:not(.velina-checkout):not(.velina-hide-nav) #app salla-cart-summary-card.velina-cart-checkout-bar,
+html.velina-app.velina-cart-page:not(.velina-checkout):not(.velina-hide-nav) #app .velina-cart-checkout-bar,
+html.velina-app.velina-cart-page:not(.velina-checkout):not(.velina-hide-nav) .velina-cart-checkout-bar {
+  bottom: calc(var(--velina-nav-clearance, 92px) + 8px) !important;
+  padding-bottom: 0 !important;
   margin-bottom: 0 !important;
-  border-bottom: 0 !important;
-  background-color: var(--velina-cart-cream, #FAF6F0) !important;
-  padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)) !important;
-  z-index: 10 !important;
+  z-index: 40 !important;
 }
 
+@media (max-width: 1023px) {
+  html#root.velina-app.velina-cart-page:not(.velina-checkout):not(.velina-hide-nav) #app .aali-cart-summary-card.s-cart-summary-card,
+  html.velina-app.velina-cart-page:not(.velina-checkout):not(.velina-hide-nav) #app .aali-cart-summary-card.s-cart-summary-card,
+  html.velina-app.velina-cart-page:not(.velina-checkout):not(.velina-hide-nav) .aali-cart-summary-card.s-cart-summary-card {
+    bottom: calc(var(--velina-nav-clearance, 92px) + 8px) !important;
+    padding-bottom: 0 !important;
+    margin-bottom: 0 !important;
+    z-index: 40 !important;
+  }
+
+  html.velina-app.velina-cart-page:not(.velina-checkout):not(.velina-hide-nav) #app .aali-cart-summary-card.s-cart-summary-card--open,
+  html.velina-app.velina-cart-page:not(.velina-checkout):not(.velina-hide-nav) .s-cart-summary-card.s-cart-summary-card--mobile.s-cart-summary-card--open {
+    z-index: 45 !important;
+  }
+}
+
+html.velina-app.velina-cart-page.velina-overlay-open #app .s-cart-summary-card.s-cart-summary-card--mobile,
+html.velina-app.velina-cart-page.velina-overlay-open #app .aali-cart-summary-card.s-cart-summary-card,
 html.velina-app.velina-cart-page.velina-overlay-open #app salla-cart-summary-card.velina-cart-checkout-bar,
 html.velina-app.velina-cart-page.velina-overlay-open .velina-cart-checkout-bar {
   visibility: hidden !important;
@@ -106,11 +137,14 @@ html.velina-app .velina-hidden-drawer-close {
   height: 0 !important;
 }
 
-/* Hide web bottom nav, closed user-menu dropdown flash, announcement/marquee bars & footers at document start */
+/* Hide web bottom nav, closed user-menu dropdown flash, announcement/marquee bars & site footers at document start.
+   Targeted strictly to site/store footers & mobile bottom nav — NEVER uses blanket `footer` so modal/dialog footers stay intact. */
 html.velina-app #mobile-nav,
 html.velina-app .mobile-nav,
 html.velina-app .mobile-nav-inner,
 html.velina-app .mobile-nav-outer,
+html.velina-app footer.mobile-nav-outer,
+html.velina-app #app > footer.mobile-nav-outer,
 html.velina-app .s-bottom-nav,
 html.velina-app salla-bottom-nav,
 html.velina-app salla-floating-button,
@@ -123,19 +157,25 @@ html.velina-app .top-announcement,
 html.velina-app .marquee-mode,
 html.velina-app .s-marquee,
 html.velina-app [class*="announcement-bar"],
-html.velina-app footer,
-html.velina-app .store-footer,
-html.velina-app [class*="store-footer"],
+html.velina-app footer.store-footer,
+html.velina-app #app > footer.store-footer,
+html.velina-app .store-footer:not(salla-modal *):not(.modal *):not(.s-modal *):not([role="dialog"] *),
+html.velina-app .store-footer__inner:not(salla-modal *):not(.modal *):not(.s-modal *):not([role="dialog"] *),
+html.velina-app [class*="store-footer"]:not(salla-modal *):not(.modal *):not(.s-modal *):not([role="dialog"] *),
 html.velina-app #footer,
 html.velina-app salla-footer,
-html.velina-app .s-footer,
-html.velina-app .s-footer-wrapper {
+html.velina-app .s-footer:not(salla-modal *):not(.modal *):not(.s-modal *):not([role="dialog"] *),
+html.velina-app .s-footer-wrapper:not(salla-modal *):not(.modal *):not(.s-modal *):not([role="dialog"] *),
+html.velina-app .velina-hidden-footer {
   display: none !important;
   visibility: hidden !important;
   opacity: 0 !important;
   pointer-events: none !important;
   height: 0 !important;
+  min-height: 0 !important;
   max-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
   overflow: hidden !important;
 }
 
@@ -265,8 +305,8 @@ html.velina-app a[href*="salla.com"]:not([href*="accounts.salla.com"]),
 html.velina-app [class*="powered-by"],
 html.velina-app [class*="salla-logo"],
 html.velina-app [class*="salla-branding"],
-html.velina-app footer img[src*="salla" i],
-html.velina-app footer svg,
+html.velina-app .store-footer img[src*="salla" i],
+html.velina-app .store-footer svg,
 html.velina-app.velina-profile-page .s-user-menu-unread,
 html.velina-app.velina-profile-page .s-notifications-badge,
 html.velina-app.velina-profile-page [class*="unread-badge"],
@@ -318,7 +358,7 @@ html.velina-app salla-login-modal iframe {
   height: 44px !important;
   border-radius: 50% !important;
   border: 3px solid rgba(250, 246, 240, 0.35) !important;
-  border-top-color: #8B725A !important;
+  border-top-color: #60563D !important;
   background: rgba(30, 25, 22, 0.45) !important;
   box-sizing: border-box !important;
   pointer-events: none !important;
